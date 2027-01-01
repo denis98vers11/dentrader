@@ -4,6 +4,7 @@ A modular XAU/USD intraday scalping research system. **Paper trading only.** The
 live broker adapter, and live mode is not supported.
 
 The source of truth is [GOLD_SCALPER_MASTER_SPEC.md](GOLD_SCALPER_MASTER_SPEC.md).
+Progress and the next steps are in [PROJECT_STATUS_AND_NEXT_STEPS.md](PROJECT_STATUS_AND_NEXT_STEPS.md) (Hungarian).
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries.
 
 ## Setup (Windows)
