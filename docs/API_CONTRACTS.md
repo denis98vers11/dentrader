@@ -22,6 +22,7 @@ Rules for every model:
 | `TradingSignal` | Confidence 0 to 1; exits on the right sides; `NO_TRADE` has no exits |
 | `StrategyResult` | Signal, reason codes, and a holding time for trades |
 | `RiskDecision` | Bound to symbol, side, quantity and stop; a rejection approves nothing |
+| `RiskLimits` | Equity fractions with sanity ceilings; exactly one open position |
 | `OrderRequest` | Must match an approved `RiskDecision`; carries the idempotency key |
 | `Order` | Status and fill quantity always agree; changes only through `transition_to` |
 | `Fill` | One execution; commission is a non-negative cost |

@@ -20,6 +20,7 @@ ALL_MODELS: list[Factory] = [
     make.signal,
     make.strategy_result,
     make.risk_decision,
+    make.risk_limits,
     make.order_request,
     make.order,
     make.fill,

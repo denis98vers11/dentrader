@@ -1,4 +1,4 @@
-"""The Risk Engine's verdict on one proposed order."""
+"""Risk limits and the Risk Engine's verdict on one proposed order."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,6 +15,9 @@ from core.domain.validation import (
     require_text,
     to_utc,
 )
+
+MAXIMUM_RISK_PER_TRADE = Decimal("0.05")
+MAXIMUM_DAILY_LOSS_LIMIT = Decimal("0.20")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -57,3 +60,32 @@ class RiskDecision:
             require_positive("maximum_loss", self.maximum_loss)
             if self.stop_loss is None:
                 raise DomainValidationError("an approval to open a position needs a stop_loss")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RiskLimits:
+    """Account-wide limits. Fractions of equity: 0.0025 means 0.25%.
+
+    The ceilings are sanity checks, not recommended limits. They catch a percentage entered
+    as a fraction, such as 0.25 for 0.25%.
+    """
+
+    risk_per_trade: Decimal
+    daily_loss_limit: Decimal
+    maximum_open_positions: int
+
+    def __post_init__(self) -> None:
+        for name, ceiling in (
+            ("risk_per_trade", MAXIMUM_RISK_PER_TRADE),
+            ("daily_loss_limit", MAXIMUM_DAILY_LOSS_LIMIT),
+        ):
+            value = getattr(self, name)
+            require_positive(name, value)
+            if value > ceiling:
+                raise DomainValidationError(
+                    f"{name} must be at most {ceiling}, got {value}; use a fraction, not a percent"
+                )
+        if self.risk_per_trade > self.daily_loss_limit:
+            raise DomainValidationError("risk_per_trade must not exceed daily_loss_limit")
+        if type(self.maximum_open_positions) is not int or self.maximum_open_positions != 1:
+            raise DomainValidationError("maximum_open_positions must be 1 in this version")

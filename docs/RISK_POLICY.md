@@ -15,6 +15,14 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
+## Configuration checks
+
+Configuration rejects a risk per trade above 5%, a daily limit above 20%, a risk per trade above
+the daily limit, and any open position count other than 1. The ceilings only catch unit
+mistakes, such as entering `0.25` for 0.25%. They are not recommended limits.
+
+The pause after three losses has no setting yet, because its duration is undefined.
+
 ## Open questions
 
 These must be settled before the Risk Engine is built:

@@ -34,5 +34,22 @@ CI runs the same commands on Windows and Linux.
 
 ## Configuration
 
-`.env.example` lists the settings. Copy it to `.env` for local use. `.env` is ignored by
-Git; never commit credentials.
+Settings come from environment variables, or from `.env` in the repository root. Copy
+`.env.example` to start. Environment variables win over `.env`, and empty values count as
+missing. `.env` is ignored by Git; never commit credentials.
+
+| Setting | Required | Accepted values |
+|---|---|---|
+| `EXECUTION_MODE` | Yes | `paper` |
+| `SYMBOL` | Yes | `XAUUSD` |
+| `RISK_PER_TRADE` | Yes | Fraction of equity, up to `0.05` (`0.0025` is 0.25%) |
+| `DAILY_LOSS_LIMIT` | Yes | Fraction of equity, up to `0.20`, not below `RISK_PER_TRADE` |
+| `MAX_OPEN_POSITIONS` | Yes | `1` |
+| `ENABLE_LIVE_TRADING` | No | `false` |
+| `BROKER_PROVIDER` | No | `none` (no external broker) |
+| `APP_ENV` | No | `development`, `test`, `production` |
+| `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `DATABASE_URL`, `REDIS_URL` | No | Treated as secrets; not used yet |
+
+Invalid or missing settings stop startup with an error that names each setting but never shows
+secret values. Unknown names in `.env` are also rejected, which catches typing mistakes.

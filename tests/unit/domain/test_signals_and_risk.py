@@ -90,3 +90,9 @@ def test_incomplete_approvals_are_rejected(bad: dict[str, Any]) -> None:
 def test_reduce_only_approval_needs_no_stop() -> None:
     decision = make.risk_decision(reduce_only=True, stop_loss=None, maximum_loss=D(0))
     assert decision.reduce_only
+
+
+@pytest.mark.parametrize("count", [0, 2, True, 1.0])
+def test_only_one_open_position_is_supported(count: object) -> None:
+    with pytest.raises(DomainValidationError, match="maximum_open_positions"):
+        make.risk_limits(maximum_open_positions=count)

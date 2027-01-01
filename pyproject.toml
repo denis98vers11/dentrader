@@ -38,6 +38,7 @@ line-ending = "lf"
 [tool.mypy]
 python_version = "3.12"
 strict = true
+plugins = ["pydantic.mypy"]
 warn_unreachable = true
 files = ["apps", "core", "adapters", "backtesting", "tests"]
 

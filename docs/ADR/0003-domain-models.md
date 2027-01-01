@@ -1,6 +1,6 @@
 # ADR 0003: Domain models
 
-**Status:** Proposed, awaiting acceptance at the GOLD-002 checkpoint
+**Status:** Accepted
 
 ## Decision
 

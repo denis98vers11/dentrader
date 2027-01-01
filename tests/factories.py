@@ -12,7 +12,7 @@ from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
 from core.domain.portfolio import AccountSnapshot, Position
-from core.domain.risk import RiskDecision
+from core.domain.risk import RiskDecision, RiskLimits
 from core.domain.signals import StrategyResult, TradingSignal
 
 NOW = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
@@ -102,6 +102,15 @@ def risk_decision(**overrides: Any) -> RiskDecision:
         "stop_loss": D("1995"),
     }
     return RiskDecision(**(values | overrides))
+
+
+def risk_limits(**overrides: Any) -> RiskLimits:
+    values: dict[str, Any] = {
+        "risk_per_trade": D("0.0025"),
+        "daily_loss_limit": D("0.01"),
+        "maximum_open_positions": 1,
+    }
+    return RiskLimits(**(values | overrides))
 
 
 def order_request(**overrides: Any) -> OrderRequest:
