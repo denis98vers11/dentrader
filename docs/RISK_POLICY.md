@@ -15,8 +15,8 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
-**Status:** contracts, settings, position sizing and the daily state exist (GOLD-018a to c). The Risk
-Engine that applies them does not yet.
+**Status:** the Risk Engine is complete (GOLD-018a to d) but not connected to any strategy or order
+execution yet.
 
 ## Approved decisions
 
@@ -74,6 +74,57 @@ Code: [`core/risk/state.py`](../core/risk/state.py) and
   daily reset. The loss count starts again at zero afterwards.
 - **No equity at the reset:** trading stays blocked.
 - Deposits and withdrawals are not recognised. They would look like profit or loss.
+
+## Opening a position
+
+Code: [`core/risk/engine.py`](../core/risk/engine.py). An entry needs all of the following. Otherwise
+it is refused with every reason that applies.
+
+| Reason | Refused because |
+|---|---|
+| `KILL_SWITCH`, `LOSS_PAUSE` | The switch or the pause is active |
+| `DAILY_LOSS_LIMIT` | The limit was reached, or the planned loss is more than what is left for today |
+| `RISK_STATE_UNAVAILABLE` | There is no state, it is not saved, or it has not seen this account snapshot |
+| `FEED_NOT_OK` | The feed is not `OK`, or features and quote are not from the same recent tick |
+| `SIGNAL_EXPIRED` | The signal is too old or dated in the future |
+| `SPREAD_TOO_WIDE` | The spread is above `MAX_SPREAD` |
+| `MARKET_CLOSED`, `MARKET_CLOSING` | Outside trading hours, or within `ENTRY_CUTOFF_MINUTES` of a closure |
+| `ACCOUNT_UNAVAILABLE` | There is no recent account snapshot |
+| `ACCOUNT_INCONSISTENT` | The account values contradict each other |
+| `POSITION_ALREADY_OPEN`, `ENTRY_ALREADY_PENDING` | Only one position is allowed |
+| `EXPOSURE_UNKNOWN` | Positions or orders are unknown, do not match the recorded fills, or an old exit order is still active |
+| `STOP_MISSING`, `STOP_WRONG_SIDE`, `STOP_TOO_CLOSE` | The stop-loss is unusable |
+| `NO_EQUITY`, `INSUFFICIENT_MARGIN`, `BELOW_MINIMUM_LOT`, `INSTRUMENT_UNAVAILABLE` | No valid size exists |
+
+## Closing a position
+
+An exit is refused only if there is no matching position (`NO_POSITION_TO_REDUCE`). Feed, limits,
+pause, kill switch, saved state and market hours are not even inputs. The approved quantity never
+exceeds the position. If the positions are unknown, the exit is approved as requested, because the
+broker must ensure that a `reduce_only` order cannot open or reverse anything.
+
+## Kill switch and saved state
+
+Code: [`core/risk/manager.py`](../core/risk/manager.py) and
+[`adapters/storage/risk_state.py`](../adapters/storage/risk_state.py).
+
+- **Automatic activation:** a position that does not match the recorded fills, a position without a
+  stop, contradictory account data, or fills that do not fit.
+- **Effect:** blocks entries, logs and saves the first reason and its time. It does not close
+  positions or cancel orders.
+- **Reset:** only by an explicit call with a reason, and only once the data is consistent again. The
+  daily limit, loss count and pause stay as they were.
+- **Saving:** the state is saved on every update. If that fails, entries are refused until a later
+  save succeeds. If the file cannot be read, entries are refused until a person repairs it.
+- **First start:** a separate, deliberate step that needs an account without positions. A missing file
+  is never replaced automatically, as that would forget losses and the kill switch.
+
+Duties of the order execution that will use this:
+
+- Update the state after every tick and fill, with account, positions and fills of the same moment.
+- Cancel a pending entry when the kill switch activates.
+- Submit at most one order per signal. Two approvals in a row are possible until the first order is
+  visible.
 
 ## Configuration checks
 
