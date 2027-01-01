@@ -13,3 +13,27 @@ Code: [`core/features/vwap.py`](../core/features/vwap.py).
 - **History needed:** one tick in the current session. There is no value before that.
 - Ticks and completed bars give exactly the same result.
 - Suspect ticks are included. They are marked on the bar and must be handled by the consumer.
+
+## Indicators
+
+Code: [`core/features/indicators.py`](../core/features/indicators.py). Each timeframe is calculated
+separately, once per completed candle, from BID prices.
+
+| Feature | Method | Candles needed |
+|---|---|---|
+| `ema_9`, `ema_20`, `ema_50` | Weight 2/(n+1), started from the simple average of the first n closes | 9, 20, 50 |
+| `rsi_14` | Wilder smoothing of gains and losses; 50 when nothing moved | 15 |
+| `atr_14` | Wilder smoothing of the true range, including jumps from the previous close | 15 |
+| `bollinger_*` | 20-candle average, plus and minus 2 population standard deviations | 20 |
+| `macd_*` | EMA 12 minus EMA 26; signal is its EMA 9; histogram is the difference | 34 |
+| `donchian_*` | Highest high and lowest low of the 20 candles **before** this one | 21 |
+| `volatility_20` | Sample standard deviation of 20 log returns, per candle, not annualised | 21 |
+| `momentum_10` | Close minus the close 10 candles earlier, in price units | 11 |
+| `return_1`, `_5`, `_15` | Close divided by the close n candles earlier, minus 1 | 2, 6, 16 |
+| `body_ratio`, `*_wick_ratio` | Share of the candle's range; 0 when the range is zero | 1 |
+
+- **No look-ahead:** a result depends only on the candles given so far.
+- **Early values:** EMA, RSI, ATR and MACD still depend noticeably on their starting average when
+  they first appear. They settle after about three times the period.
+- **Gaps:** indicators count candles, not minutes. Restarting after an unexpected gap is the job of
+  the feature engine (GOLD-015).
