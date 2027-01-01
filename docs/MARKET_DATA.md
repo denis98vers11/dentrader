@@ -46,6 +46,20 @@ timestamp,bid,ask,bid_size,ask_size
 The report counts every outcome, unexpected gaps and ticks outside trading hours. It lists the line
 and reason of the first 1,000 rejected rows.
 
+## Storage
+
+Interfaces: [`core/market_data/storage.py`](../core/market_data/storage.py). Implementation:
+[`adapters/storage/parquet.py`](../adapters/storage/parquet.py), using local Parquet files.
+
+- **All or nothing:** data is written under a temporary name and renamed when complete.
+- **Repeatable:** importing the same file again changes nothing.
+- **No overlaps:** a file that shares any moment with stored data for the symbol is refused, because
+  two sources cannot be merged reliably.
+- **Exact:** prices are stored as text, so no digit is lost.
+- **Ticks** are split by dataset and UTC day. **Bars** are one file per timeframe, always replaced as
+  a whole, because they can be rebuilt from ticks.
+- Only one process may write at a time.
+
 ## Trading sessions
 
 Code: [`core/market_data/sessions.py`](../core/market_data/sessions.py). All rules use New York time
