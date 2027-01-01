@@ -14,7 +14,7 @@ from core.domain.features import MarketFeatures, TimeframeFeatures
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
-from core.domain.portfolio import AccountSnapshot, Position
+from core.domain.portfolio import AccountSnapshot, ClosedTrade, OpenTrade, Position
 from core.domain.risk import KillSwitch, RiskDecision, RiskLimits, RiskState
 from core.domain.signals import StrategyResult, TradingSignal
 from core.market_data.quality import DataQualityLimits
@@ -137,15 +137,45 @@ def kill_switch(**overrides: Any) -> KillSwitch:
 
 def risk_state(**overrides: Any) -> RiskState:
     values: dict[str, Any] = {
-        "account_id": "paper-1",
+        "account_id": "paper",
+        "updated_at": NOW,
+        "last_equity": D("10000"),
         "session_start": NOW - timedelta(hours=14),
         "starting_equity": D("10000"),
         "daily_limit_hit": False,
         "consecutive_losses": 0,
         "paused_until": NOW + timedelta(minutes=60),
         "kill_switch": None,
+        "open_trade": None,
     }
     return RiskState(**(values | overrides))
+
+
+def open_trade(**overrides: Any) -> OpenTrade:
+    values: dict[str, Any] = {
+        "symbol": SYMBOL,
+        "side": Side.BUY,
+        "quantity": D("0.10"),
+        "entered_quantity": D("0.10"),
+        "cash": D("-20003"),
+        "commission": D("0.35"),
+        "opened_at": NOW,
+        "updated_at": NOW,
+    }
+    return OpenTrade(**(values | overrides))
+
+
+def closed_trade(**overrides: Any) -> ClosedTrade:
+    values: dict[str, Any] = {
+        "symbol": SYMBOL,
+        "side": Side.BUY,
+        "quantity": D("0.10"),
+        "gross_result": D("-20"),
+        "commission": D("0.70"),
+        "opened_at": NOW,
+        "closed_at": NOW,
+    }
+    return ClosedTrade(**(values | overrides))
 
 
 def order_request(**overrides: Any) -> OrderRequest:

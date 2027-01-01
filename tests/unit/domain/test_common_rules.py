@@ -23,6 +23,8 @@ ALL_MODELS: list[Factory] = [
     make.risk_limits,
     make.kill_switch,
     make.risk_state,
+    make.open_trade,
+    make.closed_trade,
     make.order_request,
     make.order,
     make.fill,

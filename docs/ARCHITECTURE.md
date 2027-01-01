@@ -40,7 +40,7 @@ from the store gives identical results.
 |---|---|
 | Domain models, configuration, broker interface | Implemented |
 | Paper broker | Skeleton; see [its limits](API_CONTRACTS.md#paper-broker-gold-005) |
-| Risk Engine | Contracts, settings and position sizing only (GOLD-018b); see [RISK_POLICY.md](RISK_POLICY.md) |
+| Risk Engine | Contracts, settings, position sizing and daily state only (GOLD-018c); see [RISK_POLICY.md](RISK_POLICY.md) |
 | Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
 | Strategies, backtesting, regime, API, worker | Later sprints |
 | Live trading | Not supported |

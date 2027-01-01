@@ -151,6 +151,8 @@ def test_limit_ceilings_are_inclusive_and_commission_may_be_zero() -> None:
         {"consecutive_losses": True},
         {"kill_switch": "on"},
         {"kill_switch": False},
+        {"open_trade": "trade"},
+        {"updated_at": make.NOW - timedelta(hours=15)},
     ],
 )
 def test_invalid_risk_state_is_rejected(bad: dict[str, Any]) -> None:

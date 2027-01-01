@@ -41,3 +41,23 @@ def test_account_may_be_negative_but_used_margin_may_not() -> None:
     assert make.account(balance=D("-5"), equity=D("-5"), margin_available=D("-5")).equity == -5
     with pytest.raises(DomainValidationError, match="margin_used"):
         make.account(margin_used=D("-1"))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"quantity": D("0.11")},
+        {"quantity": D(0)},
+        {"commission": D(-1)},
+        {"updated_at": make.NOW - timedelta(seconds=1)},
+    ],
+)
+def test_inconsistent_open_trade_is_rejected(bad: dict[str, Any]) -> None:
+    with pytest.raises(DomainValidationError):
+        make.open_trade(**bad)
+
+
+def test_closed_trade_result_is_net_of_commission() -> None:
+    assert make.closed_trade().net_result == D("-20.70")
+    with pytest.raises(DomainValidationError, match="closed_at"):
+        make.closed_trade(closed_at=make.NOW - timedelta(seconds=1))

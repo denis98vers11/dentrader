@@ -23,7 +23,9 @@ Rules for every model:
 | `StrategyResult` | Signal, reason codes, and a holding time for trades |
 | `RiskDecision` | Bound to symbol, side, quantity and stop, and expires; a rejection approves nothing |
 | `RiskLimits` | All risk settings with sanity ceilings; exactly one open position |
-| `RiskState` | Daily starting equity, limit hit, loss count, pause and kill switch |
+| `RiskState` | Daily starting equity, last equity, limit hit, loss count, pause, kill switch and open trade |
+| `OpenTrade` | A trade built from its fills that is not flat yet |
+| `ClosedTrade` | One trade from flat to flat; its net result includes commission |
 | `KillSwitch` | When and why it was activated |
 | `OrderRequest` | Must match an approved, unexpired `RiskDecision`; carries the idempotency key |
 | `Order` | Status and fill quantity always agree; changes only through `transition_to` |
