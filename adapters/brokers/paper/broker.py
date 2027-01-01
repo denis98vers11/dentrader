@@ -2,7 +2,7 @@
 
 Limits of this simulation, which make results unsuitable for judging a strategy:
 
-- STOP-LOSS AND TAKE-PROFIT ARE STORED BUT NOT EXECUTED. Positions close only through orders.
+- Stop-loss and take-profit are judged only at ticks, so what happens between two ticks is unseen.
 - Slippage and latency are fixed, whatever the size of the order or the state of the market.
 - Cancelling has no latency. No swap or margin call.
 - Market orders in one instrument, with one position at a time.
@@ -71,6 +71,9 @@ class PaperBroker:
         self._order_ids_by_key: dict[str, str] = {}
         self._fills: list[Fill] = []
         self._position: Position | None = None
+        self._entry_order_id = ""
+        """The order that opened the position. Its stop-loss and take-profit protect it."""
+        self._is_stop_triggered = False
 
     # BrokerAdapter interface
 
@@ -133,7 +136,8 @@ class PaperBroker:
         """Advance the market and return the resulting fills.
 
         An order fills only on a tick later than itself, so it can never trade on the quote
-        that triggered it, and not before the latency has passed. The market keeps moving while
+        that triggered it, and not before the latency has passed. Stop-loss and take-profit come
+        before orders and have no latency, as the broker holds them. The market keeps moving while
         the client is disconnected. An immediately repeated tick is ignored; a wrong symbol or
         earlier time is an error.
         """
@@ -145,11 +149,15 @@ class PaperBroker:
             return ()
         self._quote = tick
         self._now = tick.timestamp
-        return tuple(
-            self._fill(order, quantity, tick)
-            for order in self._open_orders()
-            if self._has_arrived(order) and (quantity := self._fillable(order, tick))
-        )
+        fills = self._fill_attached_exit(tick)
+        for order in self._open_orders():
+            if self._has_arrived(order) and (
+                quantity := self._fillable(order.remaining_quantity, tick)
+            ):
+                fills.append(self._fill_order(order, quantity, tick))
+        # A position opened by this very tick can already be beyond its stop.
+        self._trigger_stop(tick)
+        return tuple(fills)
 
     # Internals
 
@@ -170,8 +178,7 @@ class PaperBroker:
         return self._now > order.created_at and self._now >= order.created_at + self._costs.latency
 
     def _order_price(self, side: Side, tick: MarketTick) -> Decimal:
-        slippage = self._costs.market_slippage
-        return _price(side, tick) + (slippage if side is Side.BUY else -slippage)
+        return _slipped(side, tick, self._costs.market_slippage)
 
     def _account(self) -> AccountSnapshot:
         equity, margin_used = self._balance, ZERO
@@ -235,6 +242,8 @@ class PaperBroker:
         # The minimum lot is not applied: a small partial fill must remain closable.
         if request.quantity % self._instrument.lot_step != 0:
             return "INVALID_QUANTITY"
+        if self._is_stop_triggered:
+            return "STOP_ALREADY_TRIGGERED"
         reserved = sum(
             (o.remaining_quantity for o in self._open_orders() if o.request.reduce_only), ZERO
         )
@@ -242,19 +251,53 @@ class PaperBroker:
             return "EXCEEDS_POSITION"
         return None
 
-    def _fillable(self, order: Order, tick: MarketTick) -> Decimal:
-        quantity = self._fill_model.quantity(order, tick)
-        if (
-            not ZERO <= quantity <= order.remaining_quantity
-            or quantity % self._instrument.lot_step != 0
-        ):
+    def _trigger_stop(self, tick: MarketTick) -> None:
+        """Once triggered, a stop closes everything, even if the price recovers."""
+        position = self._position
+        if position is None or position.stop_loss is None or self._is_stop_triggered:
+            return
+        price = _price(position.side.opposite, tick)
+        is_buy = position.side is Side.BUY
+        if price <= position.stop_loss if is_buy else price >= position.stop_loss:
+            self._is_stop_triggered = True
+            self._cancel_open_orders()
+
+    def _fill_attached_exit(self, tick: MarketTick) -> list[Fill]:
+        self._trigger_stop(tick)
+        position = self._position
+        if position is None:
+            return []
+        side, target = position.side.opposite, position.take_profit
+        market = _price(side, tick)
+        if self._is_stop_triggered:
+            reason, price = FillReason.STOP_LOSS, _slipped(side, tick, self._costs.stop_slippage)
+        elif target is not None and (market <= target if side is Side.BUY else market >= target):
+            reason, price = FillReason.TAKE_PROFIT, target
+        else:
+            return []
+        quantity = self._fillable(position.quantity, tick)
+        if quantity == ZERO:
+            return []
+        # A pending exit could otherwise exceed the position, and a pending entry reopen it.
+        self._cancel_open_orders()
+        self._reduce_position(quantity, price)
+        return [self._record_fill(self._entry_order_id, side, quantity, price, reason)]
+
+    def _cancel_open_orders(self) -> None:
+        for order in self._open_orders():
+            self._orders[order.order_id] = order.transition_to(
+                OrderStatus.CANCELLED, at=max(self._now, order.updated_at)
+            )
+
+    def _fillable(self, remaining: Decimal, tick: MarketTick) -> Decimal:
+        quantity = self._fill_model.quantity(remaining, tick)
+        if not ZERO <= quantity <= remaining or quantity % self._instrument.lot_step != 0:
             raise ValueError(f"fill model returned an invalid quantity: {quantity}")
         return quantity
 
-    def _fill(self, order: Order, quantity: Decimal, tick: MarketTick) -> Fill:
+    def _fill_order(self, order: Order, quantity: Decimal, tick: MarketTick) -> Fill:
         request = order.request
         price = self._order_price(request.side, tick)
-        commission = quantity * self._costs.commission_per_lot / 2
         filled = order.filled_quantity + quantity
         self._orders[order.order_id] = order.transition_to(
             OrderStatus.FILLED if filled == request.quantity else OrderStatus.PARTIALLY_FILLED,
@@ -267,25 +310,33 @@ class PaperBroker:
         if request.reduce_only:
             self._reduce_position(quantity, price)
         else:
-            self._grow_position(request, quantity, price)
+            self._grow_position(order, quantity, price)
+        return self._record_fill(order.order_id, request.side, quantity, price, FillReason.ORDER)
+
+    def _record_fill(
+        self, order_id: str, side: Side, quantity: Decimal, price: Decimal, reason: FillReason
+    ) -> Fill:
+        commission = quantity * self._costs.commission_per_lot / 2
         self._balance -= commission
         fill = Fill(
             fill_id=f"{self._account_id}-fill-{len(self._fills) + 1}",
-            order_id=order.order_id,
-            symbol=request.symbol,
-            side=request.side,
+            order_id=order_id,
+            symbol=self._instrument.symbol,
+            side=side,
             quantity=quantity,
             price=price,
             commission=commission,
-            timestamp=tick.timestamp,
-            reason=FillReason.ORDER,
+            timestamp=self._now,
+            reason=reason,
         )
         self._fills.append(fill)
         return fill
 
-    def _grow_position(self, request: OrderRequest, quantity: Decimal, price: Decimal) -> None:
-        position = self._position
+    def _grow_position(self, order: Order, quantity: Decimal, price: Decimal) -> None:
+        request, position = order.request, self._position
         if position is None:
+            self._entry_order_id = order.order_id
+            self._is_stop_triggered = False
             self._position = Position(
                 symbol=request.symbol,
                 side=request.side,
@@ -321,6 +372,10 @@ class PaperBroker:
 def _price(side: Side, tick: MarketTick) -> Decimal:
     """Buyers pay the ask and sellers receive the bid, so every round trip pays the spread."""
     return tick.ask if side is Side.BUY else tick.bid
+
+
+def _slipped(side: Side, tick: MarketTick, slippage: Decimal) -> Decimal:
+    return _price(side, tick) + (slippage if side is Side.BUY else -slippage)
 
 
 def _average(

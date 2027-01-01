@@ -19,6 +19,9 @@
 - A fill names its reason. A stop-loss or take-profit fill carries the ID of the entry order that it
   was attached to, because no separate order exists for it.
 
+- Stop-loss and take-profit have no latency, because a broker holds them next to the market. If one of
+  them fills, all open orders are cancelled, so none can exceed or reopen the position.
+
 ## Consequences
 
 - An existing `.env` must be extended with the three `PAPER_` settings in `.env.example`.

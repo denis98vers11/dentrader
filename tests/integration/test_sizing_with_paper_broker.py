@@ -14,7 +14,7 @@ from tests import factories as make
 async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(side: Side) -> None:
     limits = make.risk_limits()
     half = limits.slippage_allowance / 2
-    costs = make.execution_costs(market_slippage=half, commission_per_lot=limits.commission_per_lot)
+    costs = make.execution_costs(market_slippage=half, stop_slippage=half)
     broker = make.paper_broker(starting_balance=D("10000"), costs=costs)
     await broker.connect()
     quote = make.tick(tick_id="1", timestamp=make.NOW, bid=D("2000.00"), ask=D("2000.30"))
@@ -54,11 +54,7 @@ async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(si
     move(1, D("2000.00"))  # entry fills 0.20 worse
     assert (await broker.get_account()).margin_used <= plan.margin
 
-    close = make.close_request(
-        quantity=plan.quantity, side=side.opposite, timestamp=make.NOW + timedelta(seconds=2)
-    )
-    await broker.submit_order(close)
-    move(3, stop if side is Side.BUY else stop - D("0.30"))  # exit fills 0.20 beyond the stop
+    move(2, stop if side is Side.BUY else stop - D("0.30"))  # the stop fills 0.20 beyond its price
 
     loss = D("10000") - (await broker.get_account()).balance
     assert loss == plan.maximum_loss
