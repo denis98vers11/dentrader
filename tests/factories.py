@@ -149,6 +149,13 @@ def execution_costs(**overrides: Any) -> ExecutionCosts:
     return ExecutionCosts(**(values | overrides))
 
 
+def no_costs() -> ExecutionCosts:
+    """For tests about something else, whose prices are then easy to follow."""
+    return execution_costs(
+        market_slippage=D(0), stop_slippage=D(0), commission_per_lot=D(0), latency=timedelta(0)
+    )
+
+
 def kill_switch(**overrides: Any) -> KillSwitch:
     values: dict[str, Any] = {"activated_at": NOW, "reason": "TEST"}
     return KillSwitch(**(values | overrides))
@@ -272,6 +279,7 @@ def paper_broker(**overrides: Any) -> PaperBroker:
         "currency": "USD",
         "starting_balance": D("10000"),
         "margin_rate": D("0.05"),
+        "costs": no_costs(),
         "started_at": NOW,
     }
     return PaperBroker(**(values | overrides))

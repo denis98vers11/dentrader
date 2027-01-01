@@ -21,7 +21,10 @@ class Scenario:
     """A system at 12:00 UTC on a Monday that moves one second per tick."""
 
     def __init__(self, store: Any = None, **broker: Any) -> None:
-        self.system = PaperSystem(make.paper_broker(**broker), store or MemoryStore())
+        self.system = PaperSystem(
+            make.paper_broker(**({"costs": make.execution_costs()} | broker)),
+            store or MemoryStore(),
+        )
         self.seconds = 0
 
     async def begin(self) -> PaperSystem:
@@ -95,6 +98,7 @@ async def test_broker_timeout_and_repetition_create_one_order() -> None:
         currency="USD",
         starting_balance=D(10000),
         margin_rate=D("0.05"),
+        costs=make.execution_costs(),
         started_at=make.NOW,
     )
     scenario = Scenario()

@@ -1,9 +1,10 @@
 """An in-memory simulated broker. It never opens a network connection.
 
-Limits of this skeleton, which make results unsuitable for judging a strategy:
+Limits of this simulation, which make results unsuitable for judging a strategy:
 
 - STOP-LOSS AND TAKE-PROFIT ARE STORED BUT NOT EXECUTED. Positions close only through orders.
-- No slippage, commission, swap, margin call or latency beyond waiting for the next tick.
+- Slippage and latency are fixed, whatever the size of the order or the state of the market.
+- Cancelling has no latency. No swap or margin call.
 - Market orders in one instrument, with one position at a time.
 - State is lost when the process ends.
 """
@@ -13,6 +14,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from adapters.brokers.paper.fill_model import FillModel, FullFill
+from core.domain.costs import ExecutionCosts
 from core.domain.enums import FillReason, OrderStatus, Side
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
@@ -45,6 +47,7 @@ class PaperBroker:
         currency: str,
         starting_balance: Decimal,
         margin_rate: Decimal,
+        costs: ExecutionCosts,
         started_at: datetime,
         fill_model: FillModel | None = None,
     ) -> None:
@@ -59,6 +62,7 @@ class PaperBroker:
         self._currency = currency
         self._balance = starting_balance
         self._margin_rate = margin_rate
+        self._costs = costs
         self._now = to_utc("started_at", started_at)
         self._fill_model = fill_model or FullFill()
         self._connected = False
@@ -129,8 +133,9 @@ class PaperBroker:
         """Advance the market and return the resulting fills.
 
         An order fills only on a tick later than itself, so it can never trade on the quote
-        that triggered it. The market keeps moving while the client is disconnected. An
-        immediately repeated tick is ignored; a wrong symbol or earlier time is an error.
+        that triggered it, and not before the latency has passed. The market keeps moving while
+        the client is disconnected. An immediately repeated tick is ignored; a wrong symbol or
+        earlier time is an error.
         """
         if tick.symbol != self._instrument.symbol:
             raise ValueError(f"expected a {self._instrument.symbol} tick, got {tick.symbol}")
@@ -143,7 +148,7 @@ class PaperBroker:
         return tuple(
             self._fill(order, quantity, tick)
             for order in self._open_orders()
-            if tick.timestamp > order.created_at and (quantity := self._fillable(order, tick))
+            if self._has_arrived(order) and (quantity := self._fillable(order, tick))
         )
 
     # Internals
@@ -160,6 +165,13 @@ class PaperBroker:
 
     def _open_orders(self) -> list[Order]:
         return [order for order in self._orders.values() if not order.is_terminal]
+
+    def _has_arrived(self, order: Order) -> bool:
+        return self._now > order.created_at and self._now >= order.created_at + self._costs.latency
+
+    def _order_price(self, side: Side, tick: MarketTick) -> Decimal:
+        slippage = self._costs.market_slippage
+        return _price(side, tick) + (slippage if side is Side.BUY else -slippage)
 
     def _account(self) -> AccountSnapshot:
         equity, margin_used = self._balance, ZERO
@@ -211,7 +223,7 @@ class PaperBroker:
             return "ENTRY_ALREADY_PENDING"
         if not _exits_are_beyond_market(request, self._quote):
             return "INVALID_EXIT_LEVELS"
-        margin = self._margin(_price(request.side, self._quote), request.quantity)
+        margin = self._margin(self._order_price(request.side, self._quote), request.quantity)
         if margin > self._account().margin_available:
             return "INSUFFICIENT_MARGIN"
         return None
@@ -241,7 +253,8 @@ class PaperBroker:
 
     def _fill(self, order: Order, quantity: Decimal, tick: MarketTick) -> Fill:
         request = order.request
-        price = _price(request.side, tick)
+        price = self._order_price(request.side, tick)
+        commission = quantity * self._costs.commission_per_lot / 2
         filled = order.filled_quantity + quantity
         self._orders[order.order_id] = order.transition_to(
             OrderStatus.FILLED if filled == request.quantity else OrderStatus.PARTIALLY_FILLED,
@@ -255,6 +268,7 @@ class PaperBroker:
             self._reduce_position(quantity, price)
         else:
             self._grow_position(request, quantity, price)
+        self._balance -= commission
         fill = Fill(
             fill_id=f"{self._account_id}-fill-{len(self._fills) + 1}",
             order_id=order.order_id,
@@ -262,7 +276,7 @@ class PaperBroker:
             side=request.side,
             quantity=quantity,
             price=price,
-            commission=ZERO,
+            commission=commission,
             timestamp=tick.timestamp,
             reason=FillReason.ORDER,
         )

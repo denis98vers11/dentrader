@@ -51,7 +51,10 @@ class System:
     def __post_init__(self) -> None:
         self.instrument = make.instrument(symbol=self.settings.symbol)
         self.broker = make.paper_broker(
-            instrument=self.instrument, starting_balance=BALANCE, fill_model=self.fill_model
+            instrument=self.instrument,
+            starting_balance=BALANCE,
+            fill_model=self.fill_model,
+            costs=self.settings.execution_costs,
         )
 
     async def start(self) -> MarketTick:
@@ -90,7 +93,9 @@ class System:
         signal = result.signal
         assert signal.action is SignalAction.BUY
         assert signal.stop_loss is not None
-        loss_per_lot = (tick.ask - signal.stop_loss) * self.instrument.contract_size
+        costs = self.settings.execution_costs
+        distance = tick.ask - signal.stop_loss + 2 * costs.market_slippage
+        loss_per_lot = distance * self.instrument.contract_size + costs.commission_per_lot
         budget = account.equity * self.settings.risk_limits.risk_per_trade
         step = self.instrument.lot_step
         quantity = (budget / loss_per_lot / step).to_integral_value(ROUND_DOWN) * step
@@ -146,7 +151,8 @@ async def test_profitable_trade_from_signal_to_closed_position(settings: Setting
     system = System(settings)
     tick = await system.start()
     result, request = await system.entry(tick)
-    # 0.25% of 10,000 is 25. The stop is 5.30 away, or 530 per lot, which allows 0.04 lots.
+    # 0.25% of 10,000 is 25. The stop is 5.30 away. With 0.20 slippage and 7 USD commission
+    # that is 557 per lot, which allows 0.04 lots.
     assert request.quantity == D("0.04")
 
     entry = await system.broker.submit_order(request)
@@ -164,7 +170,7 @@ async def test_profitable_trade_from_signal_to_closed_position(settings: Setting
 
     assert await system.broker.get_positions() == ()
     account = await system.broker.get_account()
-    assert account.balance == account.equity == D("10038.80")  # 9.70 x 0.04 lots x 100
+    assert account.balance == account.equity == D("10037.72")  # 9.50 x 0.04 lots x 100 - 0.28
     assert account.margin_used == 0
 
     # Every execution can be traced back to the tick that started it.
@@ -188,7 +194,7 @@ async def test_loss_at_the_stop_price_stays_within_the_risk_budget(settings: Set
     system.market("1995.00")
 
     loss = BALANCE - (await system.broker.get_account()).balance
-    assert loss == request.risk_decision.maximum_loss == D("21.20")
+    assert loss == request.risk_decision.maximum_loss == D("22.28")
     assert loss <= BALANCE * settings.risk_per_trade
 
 
@@ -238,8 +244,8 @@ async def test_partial_fill_survives_reconnect_then_cancel_and_exit(settings: Se
     system.market("2000.00")
     assert (await system.broker.get_order(closing.order_id)).status is OrderStatus.FILLED
     assert await system.broker.get_positions() == ()
-    # Only the 0.30 spread on 0.02 lots was lost.
-    assert (await system.broker.get_account()).balance == BALANCE - D("0.60")
+    # The 0.30 spread and 0.20 slippage on 0.02 lots were lost, and 0.14 commission.
+    assert (await system.broker.get_account()).balance == BALANCE - D("1.14")
 
 
 @pytest.mark.parametrize("request_arrived", [True, False])
