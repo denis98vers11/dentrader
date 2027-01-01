@@ -15,7 +15,8 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
-**Status:** contracts and settings exist (GOLD-018a). The Risk Engine that applies them does not yet.
+**Status:** contracts, settings and position sizing exist (GOLD-018a and b). The Risk Engine that
+applies them does not yet.
 
 ## Approved decisions
 
@@ -33,10 +34,26 @@ The specification leaves these open. They were decided for GOLD-018.
 | Before a closure | No new positions in the last 15 minutes before the daily break or weekend |
 | Saved state | A small local file for now |
 
-## Costs in the position size
+## Position size
 
-The planned loss includes the spread, a slippage allowance and commission. It is not a guarantee: if
-the price jumps past the stop, the real loss can be larger.
+Code: [`core/risk/sizing.py`](../core/risk/sizing.py).
+
+```text
+loss per lot = (entry to stop + slippage allowance) x contract size + commission
+lots         = equity x risk per trade / loss per lot, rounded down to the lot step
+```
+
+- **Entry to stop** includes the spread: a buy enters at the ask and is stopped out at the bid. The
+  distance is rounded up to whole ticks.
+- **Too large:** the size is reduced to `MAX_POSITION_LOTS`.
+- **Too small:** the trade is refused. The size is never raised to the minimum lot.
+- **Margin:** the trade is refused, not reduced, if the available margin cannot cover it. The margin
+  is calculated at the current price plus the slippage allowance.
+- **Stop distance:** `MIN_STOP_DISTANCE` is measured from the price at which the position would close
+  now, which is the bid for a buy and the ask for a sell.
+- **Currency:** the account must use the instrument's quote currency. Conversion is not supported.
+
+The planned loss is not a guarantee: if the price jumps past the stop, the real loss can be larger.
 
 The slippage, commission, stop distance, maximum size and instrument values in `.env.example` are
 placeholders. **Check them against the broker's specification.**
