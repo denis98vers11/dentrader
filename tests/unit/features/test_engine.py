@@ -227,6 +227,14 @@ def test_scheduled_closures_keep_history_but_start_a_new_vwap(close: str, reopen
     assert features.session_vwap == D("2003.00")
 
 
+def test_short_silence_around_a_closure_keeps_history() -> None:
+    """Three quiet minutes before the break and two after it are together within the limit."""
+    close = ny("2027-01-05 17:00")
+    engine = engine_with(*steady(close - 63 * MINUTE, 60), tick(close - 3 * MINUTE))
+    engine.add(tick(ny("2027-01-05 18:02")))
+    assert available(engine) == [M1, M5, M15]
+
+
 def test_vwap_is_empty_during_the_break_after_a_session() -> None:
     engine = engine_with(tick(ny("2027-01-05 16:59")))
     engine.advance_to(ny("2027-01-05 17:00"))

@@ -32,6 +32,21 @@ CI runs the same commands on Windows and Linux.
 | Types | `uv run mypy` |
 | Module boundaries | `uv run lint-imports` |
 
+## Market data
+
+Import a historical bid/ask tick file into `research/datasets` and build its candles:
+
+```powershell
+uv run python -m scripts.import_ticks ticks.csv --source provider-name
+```
+
+The file format is described in [docs/MARKET_DATA.md](docs/MARKET_DATA.md), and the indicators in
+[docs/FEATURES.md](docs/FEATURES.md). To measure speed on your computer:
+
+```powershell
+uv run python -m scripts.benchmark_market_data
+```
+
 ## Continuous integration
 
 [The workflow](.github/workflows/ci.yml) runs every check above on Windows and Linux for each pull
