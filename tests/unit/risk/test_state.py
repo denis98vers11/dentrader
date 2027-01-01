@@ -9,7 +9,7 @@ from core.domain.enums import Side
 from core.domain.orders import Fill
 from core.domain.risk import RiskState
 from core.market_data.sessions import NEW_YORK
-from core.risk.state import is_paused, remaining_daily_loss, start_state, update_state
+from core.risk.state import UpdateError, is_paused, remaining_daily_loss, start_state, update_state
 from tests import factories as make
 
 LIMITS = make.risk_limits()
@@ -95,10 +95,24 @@ def test_price_jump_over_a_closure_counts_towards_the_new_day(close: str, reopen
     assert state.session_start < state.updated_at
 
 
-def test_current_equity_is_used_if_trading_time_was_missed() -> None:
-    state = update(begin(), START + timedelta(days=2), "9000")
-    assert state.starting_equity == D(9000)
-    assert not state.daily_limit_hit
+@pytest.mark.parametrize(
+    ("last", "back"),
+    [
+        ("2027-01-05 10:00", "2027-01-07 10:00"),  # a whole session missed
+        ("2027-01-05 10:00", "2027-01-05 18:00"),  # only the hours before the reset
+        ("2027-01-05 16:54", "2027-01-05 20:00"),
+    ],
+)
+def test_higher_equity_is_used_if_trading_time_was_missed(last: str, back: str) -> None:
+    risen = update(begin(ny(last)), ny(back), "10500")
+    assert risen.starting_equity == D(10500)
+    fallen = update(begin(ny(last)), ny(back), "9700")
+    assert (fallen.starting_equity, fallen.daily_limit_hit) == (D(10000), True)
+
+
+def test_five_missing_minutes_before_the_reset_are_tolerated() -> None:
+    state = update(begin(ny("2027-01-05 16:55")), ny("2027-01-05 20:00"), "10500")
+    assert state.starting_equity == D(10000)
 
 
 def test_short_absence_within_the_day_keeps_the_starting_equity() -> None:
@@ -234,3 +248,14 @@ def test_input_that_does_not_fit_is_an_error() -> None:
     state = update(state, START, "10000", trade(START, "-1")[0])
     with pytest.raises(ValueError, match="reverse"):
         update(state, START, "10000", make.fill(side=Side.SELL, timestamp=START))
+
+
+def test_rejected_update_keeps_what_fits() -> None:
+    loss, misfit = trade(START, "-1"), make.fill(timestamp=START + MINUTE)
+    with pytest.raises(UpdateError) as caught:
+        update(begin(), START, "9900", *loss, misfit)
+    assert (caught.value.state.consecutive_losses, caught.value.state.daily_limit_hit) == (1, True)
+    with pytest.raises(UpdateError) as caught:
+        update(begin(), START - MINUTE, "9000", *loss)
+    assert caught.value.state.consecutive_losses == 1
+    assert caught.value.state.last_equity == D(10000)

@@ -81,6 +81,7 @@ REFUSALS: list[tuple[str, RiskReason, dict[str, Any]]] = [
     ("other tick", R.FEED_NOT_OK, {"features": make.market_features(tick_id="tick-0")}),
     ("old tick", R.FEED_NOT_OK, {"features": make.market_features(timestamp=OLD, timeframes=())}),
     ("future tick", R.FEED_NOT_OK, {"features": make.market_features(timestamp=FUTURE)}),
+    ("old quote", R.FEED_NOT_OK, {"quote": make.tick(timestamp=OLD)}),
     ("old signal", R.SIGNAL_EXPIRED, {"signal": make.signal(timestamp=OLD)}),
     ("future signal", R.SIGNAL_EXPIRED, {"signal": make.signal(timestamp=FUTURE)}),
     ("wide spread", R.SPREAD_TOO_WIDE, {"quote": make.tick(ask=D("2001.01"))}),
@@ -232,6 +233,7 @@ def test_ages_are_accepted_up_to_and_including_the_limit() -> None:
     old = NOW - 5 * SECOND
     decision = assess(
         signal=make.signal(timestamp=old),
+        quote=make.tick(timestamp=old),
         features=make.market_features(timestamp=old, timeframes=()),
         account=make.account(timestamp=old),
         state=state(updated_at=old),

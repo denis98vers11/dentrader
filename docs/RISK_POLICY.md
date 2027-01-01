@@ -15,7 +15,7 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
-**Status:** the Risk Engine is complete (GOLD-018a to d) but not connected to any strategy or order
+**Status:** the Risk Engine is complete (GOLD-018a to e) but not connected to any strategy or order
 execution yet.
 
 ## Approved decisions
@@ -64,12 +64,13 @@ Code: [`core/risk/state.py`](../core/risk/state.py) and
 [`core/portfolio/trades.py`](../core/portfolio/trades.py).
 
 - **Equity at the reset** is the last known equity before it, so a price jump after the break counts
-  towards the new day. If trading time was missed, for example while the system was off, the current
-  equity is used.
+  towards the new day. If more than five minutes of trading time were missed, for example while the system
+  was off, the true value is unknown. The higher of the last known and the current equity is then
+  used, which gives the stricter limit.
 - **The limit is reached** when the loss is at least 1%. It is judged whenever the state is updated,
   so it must be updated after every tick and fill.
 - **A trade** runs from flat to flat. Partial entries and exits count once, together with their
-  commission. Its result counts on the day it closes.
+  commission. Its result counts on the day its last fill is received.
 - **The pause** starts when the third losing trade closes and keeps its full length, even across the
   daily reset. The loss count starts again at zero afterwards.
 - **No equity at the reset:** trading stays blocked.
@@ -112,19 +113,30 @@ Code: [`core/risk/manager.py`](../core/risk/manager.py) and
   stop, contradictory account data, or fills that do not fit.
 - **Effect:** blocks entries, logs and saves the first reason and its time. It does not close
   positions or cancel orders.
-- **Reset:** only by an explicit call with a reason, and only once the data is consistent again. The
-  daily limit, loss count and pause stay as they were.
+- **Contradictory updates:** fills that fit are still counted. So is the equity, unless the account
+  values themselves are contradictory.
+- **Reset:** only by an explicit call with a reason, and only once the data is current and consistent
+  again. The daily limit, loss count and pause stay as they were. A recorded trade that no longer
+  exists counts as a loss. A trade whose fills never arrived is not counted, so check it by hand.
 - **Saving:** the state is saved on every update. If that fails, entries are refused until a later
-  save succeeds. If the file cannot be read, entries are refused until a person repairs it.
+  save succeeds. A restart before that returns to the older state, so a manual activation that could
+  not be saved reports an error: **activate it again after the restart.** If the file cannot be read, entries are refused until a person repairs it.
 - **First start:** a separate, deliberate step that needs an account without positions. A missing file
   is never replaced automatically, as that would forget losses and the kill switch.
 
 Duties of the order execution that will use this:
 
 - Update the state after every tick and fill, with account, positions and fills of the same moment.
-- Cancel a pending entry when the kill switch activates.
+- Cancel a pending or partly filled entry when the kill switch activates, the daily limit is hit, a
+  pause starts, the feed is not `OK`, or a closure is near.
+- Pass every fill exactly once. A repeated complete trade would be counted twice.
 - Submit at most one order per signal. Two approvals in a row are possible until the first order is
   visible.
+
+These duties are shown in test code in
+[`paper_system.py`](../tests/integration/paper_system.py). The replay and failure tests next to it run
+the Risk Engine with the paper broker over several days, through restarts and through the failures of
+spec section 19.
 
 ## Configuration checks
 
