@@ -15,7 +15,7 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
-**Status:** the Risk Engine is complete (GOLD-018a to d) but not connected to any strategy or order
+**Status:** the Risk Engine is complete (GOLD-018a to e) but not connected to any strategy or order
 execution yet.
 
 ## Approved decisions
@@ -125,6 +125,11 @@ Duties of the order execution that will use this:
 - Cancel a pending entry when the kill switch activates.
 - Submit at most one order per signal. Two approvals in a row are possible until the first order is
   visible.
+
+These duties are shown in test code in
+[`paper_system.py`](../tests/integration/paper_system.py). The replay and failure tests next to it run
+the Risk Engine with the paper broker over several days, through restarts and through the failures of
+spec section 19.
 
 ## Configuration checks
 
