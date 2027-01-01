@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from adapters.brokers.paper import PaperBroker
 from core.domain.enums import OrderStatus, OrderType, Side, SignalAction, Timeframe
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
@@ -18,6 +19,7 @@ from core.domain.signals import StrategyResult, TradingSignal
 NOW = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 SYMBOL = "XAUUSD"
 D = Decimal
+QUANTITY = D("0.10")
 
 
 def tick(**overrides: Any) -> MarketTick:
@@ -178,3 +180,37 @@ def account(**overrides: Any) -> AccountSnapshot:
         "margin_available": D("10000"),
     }
     return AccountSnapshot(**(values | overrides))
+
+
+def paper_broker(**overrides: Any) -> PaperBroker:
+    values: dict[str, Any] = {
+        "instrument": instrument(),
+        "account_id": "paper",
+        "currency": "USD",
+        "starting_balance": D("10000"),
+        "margin_rate": D("0.05"),
+        "started_at": NOW,
+    }
+    return PaperBroker(**(values | overrides))
+
+
+def close_request(
+    key: str = "close-1", quantity: Decimal = QUANTITY, side: Side = Side.SELL
+) -> OrderRequest:
+    """A reduce-only order, by default the exit for the default buy."""
+    decision = risk_decision(
+        decision_id=f"decision-{key}",
+        side=side,
+        reduce_only=True,
+        approved_quantity=quantity,
+        maximum_loss=D(0),
+        stop_loss=None,
+    )
+    return order_request(
+        idempotency_key=key,
+        side=side,
+        quantity=quantity,
+        stop_loss=None,
+        take_profit=None,
+        risk_decision=decision,
+    )

@@ -1,5 +1,6 @@
 """Structural guarantees that hold regardless of which features exist."""
 
+import ast
 import subprocess
 from pathlib import Path
 
@@ -34,3 +35,18 @@ def test_env_files_with_real_values_are_ignored_by_git() -> None:
     assert is_ignored(".env")
     assert is_ignored(".env.production")
     assert not is_ignored(".env.example")
+
+
+def test_paper_broker_imports_nothing_that_could_reach_a_network() -> None:
+    allowed = {"adapters", "core", "dataclasses", "datetime", "decimal", "typing"}
+    files = list((ROOT / "adapters" / "brokers").rglob("*.py"))
+    assert files
+    for path in files:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            else:
+                continue
+            assert {name.split(".")[0] for name in names} <= allowed, path

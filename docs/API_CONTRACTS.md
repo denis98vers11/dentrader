@@ -91,6 +91,29 @@ Required by spec §13 and §19, but missing from the interface in §6.1:
   places the order if the first attempt never arrived.
 - Fetching the instrument specification.
 
+## Paper broker (GOLD-005)
+
+Code: [`adapters/brokers/paper`](../adapters/brokers/paper). It implements the broker interface in
+memory and receives the market through `process_tick`.
+
+- **Fills:** an order fills only on a tick later than itself. Buys pay the ask, sells get the bid.
+  `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
+- **Positions:** one at a time. A second entry is refused while a position or entry is open.
+- **Exits:** pending exits reserve their quantity, so together they cannot exceed the position.
+  Cancel a partly filled entry before closing it, or its remainder can open the position again.
+- **Account:** balance changes when a position closes; equity also includes the open result.
+- **Determinism:** time comes from ticks and requests, and IDs are sequential.
+
+Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALREADY_OPEN`,
+`ENTRY_ALREADY_PENDING`, `INVALID_EXIT_LEVELS`, `INSUFFICIENT_MARGIN`, `NO_POSITION_TO_REDUCE`,
+`EXCEEDS_POSITION`.
+
+### Limits
+
+**Stop-loss and take-profit are stored but not executed.** There is also no slippage, commission,
+swap, margin call, latency model or currency conversion, and state is lost on restart. Results
+must not be used to judge a strategy.
+
 ## Storage interface
 
 `OrderRepository` in [`core/domain/repositories.py`](../core/domain/repositories.py) stores the

@@ -8,8 +8,8 @@
 - Expected failures are typed exceptions in `core`. Adapters translate provider errors.
 - A synchronous rejection raises, carrying the recorded order. A later rejection appears as the
   order's status.
-- Behaviour is defined by a reusable contract suite. A minimal test-only reference broker proves
-  the suite can be satisfied.
+- Behaviour is defined by a reusable contract suite. The paper broker passes
+  it with both full and partial fills.
 
 ## Consequences
 

@@ -16,7 +16,7 @@ import pytest
 from adapters.brokers.base import BrokerAdapter
 from core.domain.enums import OrderStatus, Side
 from core.domain.market import MarketTick
-from core.domain.orders import Order, OrderRequest
+from core.domain.orders import Order
 from core.domain.portfolio import AccountSnapshot
 from core.execution.errors import (
     BrokerNotConnectedError,
@@ -44,26 +44,6 @@ class BrokerHarness(Protocol):
     async def fill_open_orders(self) -> None:
         """Cause every open order to be filled as far as the adapter permits."""
         ...
-
-
-def close_request(key: str = "close-1", quantity: D = D("0.10")) -> OrderRequest:
-    """A reduce-only sell, the exit for the default buy."""
-    decision = make.risk_decision(
-        decision_id=f"decision-{key}",
-        side=Side.SELL,
-        reduce_only=True,
-        approved_quantity=quantity,
-        maximum_loss=D(0),
-        stop_loss=None,
-    )
-    return make.order_request(
-        idempotency_key=key,
-        side=Side.SELL,
-        quantity=quantity,
-        stop_loss=None,
-        take_profit=None,
-        risk_decision=decision,
-    )
 
 
 class BrokerAdapterContract:
@@ -263,12 +243,12 @@ class BrokerAdapterContract:
         self, harness: BrokerHarness, broker: BrokerAdapter
     ) -> None:
         await self.open_position(harness)
-        await broker.submit_order(close_request("close-1", D("0.04")))
+        await broker.submit_order(make.close_request("close-1", D("0.04")))
         await harness.fill_open_orders()
         (position,) = await broker.get_positions()
         assert (position.side, position.quantity) == (Side.BUY, D("0.06"))
 
-        await broker.submit_order(close_request("close-2", D("0.06")))
+        await broker.submit_order(make.close_request("close-2", D("0.06")))
         await harness.fill_open_orders()
         assert await broker.get_positions() == ()
 
@@ -276,7 +256,7 @@ class BrokerAdapterContract:
         self, harness: BrokerHarness, broker: BrokerAdapter
     ) -> None:
         with contextlib.suppress(OrderRejectedError):
-            await broker.submit_order(close_request())
+            await broker.submit_order(make.close_request())
         await harness.fill_open_orders()
         assert await broker.get_positions() == ()
 
@@ -286,6 +266,6 @@ class BrokerAdapterContract:
         await self.open_position(harness)
         for key in ("close-1", "close-2"):
             with contextlib.suppress(OrderRejectedError):
-                await broker.submit_order(close_request(key))
+                await broker.submit_order(make.close_request(key))
         await harness.fill_open_orders()
         assert await broker.get_positions() == ()
