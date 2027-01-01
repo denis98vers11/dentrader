@@ -7,7 +7,7 @@ stand-in for the missing Risk Engine.
 import gzip
 import random
 from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
@@ -81,9 +81,7 @@ async def replay(ticks: Iterable[ValidatedTick]) -> Replay:
         positions = await broker.get_positions()
         key = f"order-{features.tick_id}"
         if positions:
-            request = replace(
-                make.close_request(key, positions[0].quantity), timestamp=features.timestamp
-            )
+            request = make.close_request(key, positions[0].quantity, timestamp=features.timestamp)
         elif features.timestamp.minute % 10 == 0:
             stop = item.tick.bid - 5
             request = make.order_request(

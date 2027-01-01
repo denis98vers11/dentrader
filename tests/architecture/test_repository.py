@@ -63,3 +63,21 @@ def test_no_project_code_imports_a_network_library() -> None:
             if isinstance(node, ast.ImportFrom):
                 names = [node.module or ""]
             assert not {name.split(".")[0] for name in names} & banned, path
+
+
+def test_only_the_risk_engine_creates_risk_decisions() -> None:
+    """An approval from anywhere else would be a way around the risk rules."""
+    files = [
+        path
+        for top in ("apps", "adapters", "backtesting", "core", "scripts")
+        for path in (ROOT / top).rglob("*.py")
+        if (ROOT / "core" / "risk") not in path.parents
+    ]
+    assert files
+    for path in files:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Call):
+                called = node.func
+                name = called.attr if isinstance(called, ast.Attribute) else None
+                name = called.id if isinstance(called, ast.Name) else name
+                assert name != "RiskDecision", path

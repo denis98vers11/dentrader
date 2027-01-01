@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from core.config.settings import ConfigurationError, Settings, load_settings
+from tests import factories as make
 
 ROOT = Path(__file__).resolve().parents[3]
 REQUIRED = {
@@ -16,6 +17,19 @@ REQUIRED = {
     "RISK_PER_TRADE": "0.0025",
     "DAILY_LOSS_LIMIT": "0.01",
     "MAX_OPEN_POSITIONS": "1",
+    "MAX_CONSECUTIVE_LOSSES": "3",
+    "LOSS_PAUSE_MINUTES": "60",
+    "MIN_STOP_DISTANCE": "1.00",
+    "MAX_POSITION_LOTS": "1.00",
+    "SLIPPAGE_ALLOWANCE": "0.40",
+    "COMMISSION_PER_LOT": "7.00",
+    "DECISION_VALIDITY_SECONDS": "5",
+    "ENTRY_CUTOFF_MINUTES": "15",
+    "CONTRACT_SIZE": "100",
+    "TICK_SIZE": "0.01",
+    "MIN_LOT": "0.01",
+    "LOT_STEP": "0.01",
+    "MARGIN_RATE": "0.05",
     "STALE_AFTER_SECONDS": "5",
     "UNEXPECTED_GAP_SECONDS": "300",
     "MAX_SPREAD": "1.00",
@@ -102,6 +116,21 @@ def test_unsupported_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, val
         ("MAX_OPEN_POSITIONS", "0"),
         ("MAX_OPEN_POSITIONS", "2"),
         ("MAX_OPEN_POSITIONS", "1.5"),
+        ("MAX_CONSECUTIVE_LOSSES", "0"),
+        ("LOSS_PAUSE_MINUTES", "3600"),  # seconds by mistake
+        ("MIN_STOP_DISTANCE", "0"),
+        ("MAX_POSITION_LOTS", "0.005"),  # below the minimum lot
+        ("MAX_POSITION_LOTS", "1.005"),  # not a multiple of the lot step
+        ("SLIPPAGE_ALLOWANCE", "0"),
+        ("COMMISSION_PER_LOT", "-7"),
+        ("DECISION_VALIDITY_SECONDS", "5000"),  # milliseconds by mistake
+        ("ENTRY_CUTOFF_MINUTES", "0"),
+        ("CONTRACT_SIZE", "0"),
+        ("TICK_SIZE", "-0.01"),
+        ("MIN_LOT", "0.015"),  # not a multiple of the lot step
+        ("LOT_STEP", "NaN"),
+        ("MARGIN_RATE", "0"),
+        ("MARGIN_RATE", "5"),  # a percentage by mistake
     ],
 )
 def test_invalid_risk_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -137,6 +166,13 @@ def test_quality_settings_become_limits() -> None:
     assert limits.maximum_spread == Decimal("1.00")
     assert limits.maximum_tick_move == Decimal("0.01")
     assert limits.maximum_rejected_rows == Decimal("0.001")
+
+
+def test_risk_settings_become_limits_and_instrument() -> None:
+    settings = load_settings()
+    assert settings.risk_limits == make.risk_limits()
+    assert settings.instrument == make.instrument()
+    assert settings.margin_rate == Decimal("0.05")
 
 
 def test_sanity_ceilings_are_inclusive(monkeypatch: pytest.MonkeyPatch) -> None:

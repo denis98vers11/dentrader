@@ -83,6 +83,18 @@ type = "forbidden"
 source_modules = ["core.features", "core.regime", "core.strategies", "core.decision"]
 forbidden_modules = ["core.execution"]
 
+[[tool.importlinter.contracts]]
+name = "Signal-producing modules cannot reach the Risk Engine"
+type = "forbidden"
+source_modules = ["core.features", "core.regime", "core.strategies", "core.decision"]
+forbidden_modules = ["core.risk"]
+
+[[tool.importlinter.contracts]]
+name = "The Risk Engine cannot reach execution"
+type = "forbidden"
+source_modules = ["core.risk"]
+forbidden_modules = ["core.execution"]
+
 [dependency-groups]
 dev = [
     "import-linter>=2.18",

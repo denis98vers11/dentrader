@@ -21,9 +21,11 @@ Rules for every model:
 | `InstrumentSpec` | Contract size, tick size, lot limits; no defaults |
 | `TradingSignal` | Confidence 0 to 1; exits on the right sides; `NO_TRADE` has no exits |
 | `StrategyResult` | Signal, reason codes, and a holding time for trades |
-| `RiskDecision` | Bound to symbol, side, quantity and stop; a rejection approves nothing |
-| `RiskLimits` | Equity fractions with sanity ceilings; exactly one open position |
-| `OrderRequest` | Must match an approved `RiskDecision`; carries the idempotency key |
+| `RiskDecision` | Bound to symbol, side, quantity and stop, and expires; a rejection approves nothing |
+| `RiskLimits` | All risk settings with sanity ceilings; exactly one open position |
+| `RiskState` | Daily starting equity, limit hit, loss count, pause and kill switch |
+| `KillSwitch` | When and why it was activated |
+| `OrderRequest` | Must match an approved, unexpired `RiskDecision`; carries the idempotency key |
 | `Order` | Status and fill quantity always agree; changes only through `transition_to` |
 | `Fill` | One execution; commission is a non-negative cost |
 | `Position` | One open net position; flat means no object |
@@ -48,7 +50,8 @@ fill. `CREATED` and `SUBMITTED` may become `REJECTED`. Further partial fills are
 ### Limits
 
 - The gate proves that a request matches a decision, not that the Risk Engine issued it. Python
-  cannot prevent trusted code from constructing a `RiskDecision`.
+  cannot prevent trusted code from constructing a `RiskDecision`, but a test fails if production
+  code outside `core/risk` does so.
 - `RiskDecision` does not limit reuse; the broker's idempotency key prevents duplicate orders.
 - Strategy parameters and regime, also required by §2.3, will be recorded with the decision log.
 
