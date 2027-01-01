@@ -46,6 +46,26 @@ timestamp,bid,ask,bid_size,ask_size
 The report counts every outcome, unexpected gaps and ticks outside trading hours. It lists the line
 and reason of the first 1,000 rejected rows.
 
+To import a file into `research/datasets`, which Git ignores, and rebuild all candles:
+
+```powershell
+uv run python -m scripts.import_ticks ticks.csv --source provider-name
+```
+
+## Candles
+
+Code: [`core/market_data/aggregator.py`](../core/market_data/aggregator.py).
+
+- Candles use BID prices, cover `[open, close)` and align to UTC. A tick exactly at the close belongs
+  to the next candle.
+- A candle appears only when a later tick, or the clock, reaches its close. The last candle of an
+  import is therefore missing until later data arrives.
+- A period without ticks produces no candle.
+- Each bar stores the closing, minimum, maximum and total spread, and whether any tick was suspect.
+  Suspect ticks still count towards prices.
+- 5m and 15m bars are identical whether built from ticks or from 1m bars. Only the very last one may
+  appear later from 1m bars, if the data ends in a quiet period.
+
 ## Storage
 
 Interfaces: [`core/market_data/storage.py`](../core/market_data/storage.py). Implementation:

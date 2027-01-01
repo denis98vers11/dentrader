@@ -41,7 +41,7 @@ python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-files = ["apps", "core", "adapters", "backtesting", "tests"]
+files = ["apps", "core", "adapters", "backtesting", "scripts", "tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
