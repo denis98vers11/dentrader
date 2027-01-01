@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  checks:
+    name: Checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+      - name: Install locked dependencies
+        run: uv sync --locked
+      # Later checks still run after a failure, so one run reports every problem.
+      - name: Lint
+        run: uv run --no-sync ruff check .
+      - name: Formatting
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync ruff format --check .
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync mypy
+      - name: Module boundaries
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync lint-imports
+      - name: Tests
+        if: ${{ !cancelled() }}
+        run: uv run --no-sync pytest
+
+  # One stable name for branch protection to require, whatever the matrix contains. It must run
+  # even when a check fails, because GitHub treats a skipped required job as passed.
+  required:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every check succeeded
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "Checks: $RESULT"
+          test "$RESULT" = "success"

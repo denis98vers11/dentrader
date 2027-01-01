@@ -1,0 +1,69 @@
+# GOLD SCALPER
+
+A modular XAU/USD intraday scalping research system. **Paper trading only.** There is no
+live broker adapter, and live mode is not supported.
+
+The source of truth is [GOLD_SCALPER_MASTER_SPEC.md](GOLD_SCALPER_MASTER_SPEC.md).
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for module boundaries.
+
+## Setup (Windows)
+
+Requires Git and [uv](https://docs.astral.sh/uv/). uv downloads Python 3.12 if needed.
+
+```powershell
+winget install --id astral-sh.uv -e
+```
+
+Open a new terminal, then run this in the repository root:
+
+```powershell
+uv sync --locked
+```
+
+## Checks
+
+CI runs the same commands on Windows and Linux.
+
+| Check | Command |
+|---|---|
+| Tests | `uv run pytest` |
+| Lint | `uv run ruff check .` |
+| Formatting | `uv run ruff format --check .` |
+| Types | `uv run mypy` |
+| Module boundaries | `uv run lint-imports` |
+
+## Continuous integration
+
+[The workflow](.github/workflows/ci.yml) runs every check above on Windows and Linux for each pull
+request and each push to `main`. Dependencies come only from `uv.lock`, actions are pinned to exact
+commits, and the workflow has read-only access. The `CI passed` job succeeds only if everything did.
+
+Branch protection is a GitHub setting, not part of this repository. Under
+**Settings > Rules > Rulesets**, create an active branch ruleset for the default branch:
+
+1. Require a pull request before merging. Require an approval only if someone else can give it,
+   because authors cannot approve their own pull requests.
+2. Require status checks to pass, and add `CI passed`. It can be selected after the first run.
+3. Block force pushes and restrict deletions.
+
+## Configuration
+
+Settings come from environment variables, or from `.env` in the repository root. Copy
+`.env.example` to start. Environment variables win over `.env`, and empty values count as
+missing. `.env` is ignored by Git; never commit credentials.
+
+| Setting | Required | Accepted values |
+|---|---|---|
+| `EXECUTION_MODE` | Yes | `paper` |
+| `SYMBOL` | Yes | `XAUUSD` |
+| `RISK_PER_TRADE` | Yes | Fraction of equity, up to `0.05` (`0.0025` is 0.25%) |
+| `DAILY_LOSS_LIMIT` | Yes | Fraction of equity, up to `0.20`, not below `RISK_PER_TRADE` |
+| `MAX_OPEN_POSITIONS` | Yes | `1` |
+| `ENABLE_LIVE_TRADING` | No | `false` |
+| `BROKER_PROVIDER` | No | `none` (no external broker) |
+| `APP_ENV` | No | `development`, `test`, `production` |
+| `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `DATABASE_URL`, `REDIS_URL` | No | Treated as secrets; not used yet |
+
+Invalid or missing settings stop startup with an error that names each setting but never shows
+secret values. Unknown names in `.env` are also rejected, which catches typing mistakes.

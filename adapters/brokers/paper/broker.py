@@ -1,0 +1,325 @@
+"""An in-memory simulated broker. It never opens a network connection.
+
+Limits of this skeleton, which make results unsuitable for judging a strategy:
+
+- STOP-LOSS AND TAKE-PROFIT ARE STORED BUT NOT EXECUTED. Positions close only through orders.
+- No slippage, commission, swap, margin call or latency beyond waiting for the next tick.
+- Market orders in one instrument, with one position at a time.
+- State is lost when the process ends.
+"""
+
+from dataclasses import replace
+from datetime import datetime
+from decimal import Decimal
+
+from adapters.brokers.paper.fill_model import FillModel, FullFill
+from core.domain.enums import OrderStatus, Side
+from core.domain.instrument import InstrumentSpec
+from core.domain.market import MarketTick
+from core.domain.orders import Fill, Order, OrderRequest
+from core.domain.portfolio import AccountSnapshot, Position
+from core.domain.validation import ZERO, require_positive, require_text, to_utc
+from core.execution.errors import (
+    BrokerNotConnectedError,
+    DuplicateOrderError,
+    OrderNotCancellableError,
+    OrderNotFoundError,
+    OrderRejectedError,
+    QuoteUnavailableError,
+)
+
+
+class PaperBroker:
+    """Implements BrokerAdapter. The caller supplies the market through process_tick.
+
+    Time comes only from ticks and requests and IDs are sequential, so the same calls always
+    give the same result. Methods never yield midway, so concurrent tasks cannot interleave;
+    the class is not safe to share between threads.
+    """
+
+    def __init__(
+        self,
+        *,
+        instrument: InstrumentSpec,
+        account_id: str,
+        currency: str,
+        starting_balance: Decimal,
+        margin_rate: Decimal,
+        started_at: datetime,
+        fill_model: FillModel | None = None,
+    ) -> None:
+        """margin_rate is the fraction of a position's value held as margin, e.g. 0.05."""
+        require_text("account_id", account_id)
+        require_positive("starting_balance", starting_balance)
+        require_positive("margin_rate", margin_rate)
+        if currency != instrument.quote_currency:
+            raise ValueError("currency conversion is not supported")
+        self._instrument = instrument
+        self._account_id = account_id
+        self._currency = currency
+        self._balance = starting_balance
+        self._margin_rate = margin_rate
+        self._now = to_utc("started_at", started_at)
+        self._fill_model = fill_model or FullFill()
+        self._connected = False
+        self._quote: MarketTick | None = None
+        self._orders: dict[str, Order] = {}
+        self._order_ids_by_key: dict[str, str] = {}
+        self._fills: list[Fill] = []
+        self._position: Position | None = None
+
+    # BrokerAdapter interface
+
+    async def connect(self) -> None:
+        self._connected = True
+
+    async def disconnect(self) -> None:
+        self._connected = False
+
+    async def get_account(self) -> AccountSnapshot:
+        self._require_connection()
+        return self._account()
+
+    async def get_positions(self) -> tuple[Position, ...]:
+        self._require_connection()
+        return () if self._position is None else (self._position,)
+
+    async def get_quote(self, symbol: str) -> MarketTick:
+        self._require_connection()
+        if self._quote is None or symbol != self._instrument.symbol:
+            raise QuoteUnavailableError(symbol)
+        return self._quote
+
+    async def submit_order(self, request: OrderRequest) -> Order:
+        self._require_connection()
+        known_id = self._order_ids_by_key.get(request.idempotency_key)
+        if known_id is None:
+            order = self._record(request)
+        else:
+            order = self._orders[known_id]
+            if order.request != request:
+                raise DuplicateOrderError(request.idempotency_key)
+        if order.status is OrderStatus.REJECTED:
+            raise OrderRejectedError(order)
+        return order
+
+    async def cancel_order(self, order_id: str) -> Order:
+        self._require_connection()
+        order = self._find(order_id)
+        if order.status is OrderStatus.CANCELLED:
+            return order
+        if order.is_terminal:
+            raise OrderNotCancellableError(order)
+        cancelled = order.transition_to(OrderStatus.CANCELLED, at=max(self._now, order.updated_at))
+        self._orders[order_id] = cancelled
+        return cancelled
+
+    async def get_order(self, order_id: str) -> Order:
+        self._require_connection()
+        return self._find(order_id)
+
+    # Simulation
+
+    @property
+    def fills(self) -> tuple[Fill, ...]:
+        """Every execution so far, oldest first."""
+        return tuple(self._fills)
+
+    def process_tick(self, tick: MarketTick) -> tuple[Fill, ...]:
+        """Advance the market and return the resulting fills.
+
+        An order fills only on a tick later than itself, so it can never trade on the quote
+        that triggered it. The market keeps moving while the client is disconnected. An
+        immediately repeated tick is ignored; a wrong symbol or earlier time is an error.
+        """
+        if tick.symbol != self._instrument.symbol:
+            raise ValueError(f"expected a {self._instrument.symbol} tick, got {tick.symbol}")
+        if tick.timestamp < self._now:
+            raise ValueError(f"tick {tick.tick_id} is older than the simulation time")
+        if self._quote is not None and tick.tick_id == self._quote.tick_id:
+            return ()
+        self._quote = tick
+        self._now = tick.timestamp
+        return tuple(
+            self._fill(order, quantity, tick)
+            for order in self._open_orders()
+            if tick.timestamp > order.created_at and (quantity := self._fillable(order, tick))
+        )
+
+    # Internals
+
+    def _require_connection(self) -> None:
+        if not self._connected:
+            raise BrokerNotConnectedError("the paper broker is not connected")
+
+    def _find(self, order_id: str) -> Order:
+        try:
+            return self._orders[order_id]
+        except KeyError:
+            raise OrderNotFoundError(order_id) from None
+
+    def _open_orders(self) -> list[Order]:
+        return [order for order in self._orders.values() if not order.is_terminal]
+
+    def _account(self) -> AccountSnapshot:
+        equity, margin_used = self._balance, ZERO
+        position = self._position
+        if position is not None and self._quote is not None:
+            exit_price = _price(position.side.opposite, self._quote)
+            equity += position.pnl_at(exit_price, self._instrument.contract_size)
+            margin_used = self._margin(position.average_entry_price, position.quantity)
+        return AccountSnapshot(
+            account_id=self._account_id,
+            timestamp=self._now,
+            currency=self._currency,
+            balance=self._balance,
+            equity=equity,
+            margin_used=margin_used,
+            margin_available=equity - margin_used,
+        )
+
+    def _margin(self, price: Decimal, quantity: Decimal) -> Decimal:
+        return price * quantity * self._instrument.contract_size * self._margin_rate
+
+    def _record(self, request: OrderRequest) -> Order:
+        reason = self._refusal_reason(request)
+        created_at = max(self._now, request.timestamp)
+        order = Order(
+            order_id=f"{self._account_id}-order-{len(self._orders) + 1}",
+            request=request,
+            status=OrderStatus.SUBMITTED if reason is None else OrderStatus.REJECTED,
+            created_at=created_at,
+            updated_at=created_at,
+            rejection_reason=reason,
+        )
+        self._orders[order.order_id] = order
+        self._order_ids_by_key[request.idempotency_key] = order.order_id
+        return order
+
+    def _refusal_reason(self, request: OrderRequest) -> str | None:
+        if request.symbol != self._instrument.symbol:
+            return "UNKNOWN_SYMBOL"
+        if self._quote is None:
+            return "NO_QUOTE"
+        if request.reduce_only:
+            return self._reduce_refusal_reason(request)
+        if not self._instrument.is_valid_quantity(request.quantity):
+            return "INVALID_QUANTITY"
+        if self._position is not None:
+            return "POSITION_ALREADY_OPEN"
+        if any(not order.request.reduce_only for order in self._open_orders()):
+            return "ENTRY_ALREADY_PENDING"
+        if not _exits_are_beyond_market(request, self._quote):
+            return "INVALID_EXIT_LEVELS"
+        margin = self._margin(_price(request.side, self._quote), request.quantity)
+        if margin > self._account().margin_available:
+            return "INSUFFICIENT_MARGIN"
+        return None
+
+    def _reduce_refusal_reason(self, request: OrderRequest) -> str | None:
+        """Pending exits reserve their quantity, so together they can never reverse a position."""
+        if self._position is None or self._position.side is request.side:
+            return "NO_POSITION_TO_REDUCE"
+        # The minimum lot is not applied: a small partial fill must remain closable.
+        if request.quantity % self._instrument.lot_step != 0:
+            return "INVALID_QUANTITY"
+        reserved = sum(
+            (o.remaining_quantity for o in self._open_orders() if o.request.reduce_only), ZERO
+        )
+        if reserved + request.quantity > self._position.quantity:
+            return "EXCEEDS_POSITION"
+        return None
+
+    def _fillable(self, order: Order, tick: MarketTick) -> Decimal:
+        quantity = self._fill_model.quantity(order, tick)
+        if (
+            not ZERO <= quantity <= order.remaining_quantity
+            or quantity % self._instrument.lot_step != 0
+        ):
+            raise ValueError(f"fill model returned an invalid quantity: {quantity}")
+        return quantity
+
+    def _fill(self, order: Order, quantity: Decimal, tick: MarketTick) -> Fill:
+        request = order.request
+        price = _price(request.side, tick)
+        filled = order.filled_quantity + quantity
+        self._orders[order.order_id] = order.transition_to(
+            OrderStatus.FILLED if filled == request.quantity else OrderStatus.PARTIALLY_FILLED,
+            at=tick.timestamp,
+            filled_quantity=filled,
+            average_fill_price=_average(
+                order.average_fill_price, order.filled_quantity, price, quantity
+            ),
+        )
+        if request.reduce_only:
+            self._reduce_position(quantity, price)
+        else:
+            self._grow_position(request, quantity, price)
+        fill = Fill(
+            fill_id=f"{self._account_id}-fill-{len(self._fills) + 1}",
+            order_id=order.order_id,
+            symbol=request.symbol,
+            side=request.side,
+            quantity=quantity,
+            price=price,
+            commission=ZERO,
+            timestamp=tick.timestamp,
+        )
+        self._fills.append(fill)
+        return fill
+
+    def _grow_position(self, request: OrderRequest, quantity: Decimal, price: Decimal) -> None:
+        position = self._position
+        if position is None:
+            self._position = Position(
+                symbol=request.symbol,
+                side=request.side,
+                quantity=quantity,
+                average_entry_price=price,
+                opened_at=self._now,
+                updated_at=self._now,
+                stop_loss=request.stop_loss,
+                take_profit=request.take_profit,
+            )
+            return
+        self._position = replace(
+            position,
+            quantity=position.quantity + quantity,
+            average_entry_price=_average(
+                position.average_entry_price, position.quantity, price, quantity
+            ),
+            updated_at=self._now,
+        )
+
+    def _reduce_position(self, quantity: Decimal, price: Decimal) -> None:
+        position = self._position
+        if position is None or quantity > position.quantity:
+            raise RuntimeError("a reduce-only fill exceeds the open position")
+        closed = replace(position, quantity=quantity)
+        self._balance += closed.pnl_at(price, self._instrument.contract_size)
+        remaining = position.quantity - quantity
+        self._position = (
+            replace(position, quantity=remaining, updated_at=self._now) if remaining else None
+        )
+
+
+def _price(side: Side, tick: MarketTick) -> Decimal:
+    """Buyers pay the ask and sellers receive the bid, so every round trip pays the spread."""
+    return tick.ask if side is Side.BUY else tick.bid
+
+
+def _average(
+    old_price: Decimal | None, old_quantity: Decimal, price: Decimal, quantity: Decimal
+) -> Decimal:
+    if old_price is None:
+        return price
+    return (old_price * old_quantity + price * quantity) / (old_quantity + quantity)
+
+
+def _exits_are_beyond_market(request: OrderRequest, tick: MarketTick) -> bool:
+    """Whether both exits are still ahead of the price at which the position would close."""
+    market = _price(request.side.opposite, tick)
+    stop, target = request.stop_loss, request.take_profit
+    if request.side is Side.BUY:
+        return (stop is None or stop < market) and (target is None or target > market)
+    return (stop is None or stop > market) and (target is None or target < market)

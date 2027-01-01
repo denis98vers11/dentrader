@@ -1,0 +1,120 @@
+# Contracts
+
+Interfaces between modules. There is no HTTP API yet.
+
+## Domain models (GOLD-002)
+
+Code: [`core/domain`](../core/domain). Changing these contracts needs explicit approval (spec §25).
+
+Rules for every model:
+
+- Immutable, keyword-only, compared by value, and validated on creation
+  (`DomainValidationError`).
+- Financial values are finite `Decimal`s. Floats and integers are rejected.
+- Timestamps must carry a timezone and are stored in UTC.
+- Quantities are in **lots**. The canonical symbol is `XAUUSD`.
+
+| Model | Key rules |
+|---|---|
+| `MarketTick` | Positive prices, ask not below bid. Stale and duplicate checks belong to Sprint 2 |
+| `Candle` | Consistent OHLC; spans exactly its timeframe; known only from `close_time` |
+| `InstrumentSpec` | Contract size, tick size, lot limits; no defaults |
+| `TradingSignal` | Confidence 0 to 1; exits on the right sides; `NO_TRADE` has no exits |
+| `StrategyResult` | Signal, reason codes, and a holding time for trades |
+| `RiskDecision` | Bound to symbol, side, quantity and stop; a rejection approves nothing |
+| `RiskLimits` | Equity fractions with sanity ceilings; exactly one open position |
+| `OrderRequest` | Must match an approved `RiskDecision`; carries the idempotency key |
+| `Order` | Status and fill quantity always agree; changes only through `transition_to` |
+| `Fill` | One execution; commission is a non-negative cost |
+| `Position` | One open net position; flat means no object |
+| `AccountSnapshot` | Broker-reported values in the account currency |
+
+### Order states
+
+```text
+CREATED -> SUBMITTED -> PARTIALLY_FILLED -> FILLED
+```
+
+`CREATED`, `SUBMITTED` and `PARTIALLY_FILLED` may also become `CANCELLED`, which keeps any partial
+fill. `CREATED` and `SUBMITTED` may become `REJECTED`. Further partial fills are allowed.
+
+### Additions to the spec's example models
+
+- `MarketTick.tick_id`, `TradingSignal.signal_id` and `tick_id`, `RiskDecision.decision_id`,
+  `signal_id` and `timestamp`: needed for the audit trail in spec §2.3.
+- `RiskDecision.symbol`, `side`, `stop_loss` and `reduce_only`: without them, an approval for one
+  trade could be used for another.
+
+### Limits
+
+- The gate proves that a request matches a decision, not that the Risk Engine issued it. Python
+  cannot prevent trusted code from constructing a `RiskDecision`.
+- `RiskDecision` does not limit reuse; the broker's idempotency key prevents duplicate orders.
+- Whether candles use bid, ask or mid prices is undecided and must be settled in Sprint 2.
+- Strategy parameters and regime, also required by §2.3, will be recorded with the decision log.
+
+## Broker interface (GOLD-004)
+
+Code: [`core/execution/broker.py`](../core/execution/broker.py), re-exported from
+`adapters/brokers/base.py`. Every adapter must pass
+[`tests/contract/broker_contract.py`](../tests/contract/broker_contract.py).
+
+| Method | Returns | Specific errors |
+|---|---|---|
+| `connect`, `disconnect` | Nothing; safe to repeat | |
+| `get_account` | `AccountSnapshot` | |
+| `get_positions` | Tuple of `Position`, empty when flat | |
+| `get_quote` | `MarketTick` | `QuoteUnavailableError` |
+| `submit_order` | `Order` | `OrderRejectedError`, `DuplicateOrderError` |
+| `cancel_order` | `Order` | `OrderNotFoundError`, `OrderNotCancellableError` |
+| `get_order` | `Order` | `OrderNotFoundError` |
+
+All methods except `connect` and `disconnect` raise `BrokerNotConnectedError` while disconnected.
+Any method may raise `BrokerTimeoutError`. All errors derive from `BrokerError`.
+
+Rules:
+
+- **Duplicates:** the same idempotency key and request returns the existing order. The same key
+  with a different request raises `DuplicateOrderError`.
+- **Rejection:** raises an error carrying the recorded `REJECTED` order, so it cannot be overlooked.
+- **Timeout:** the outcome is unknown. It is deliberately not an `OrderError`. Repeat the identical
+  request; never use a new key.
+- **Cancel:** repeating a cancel is safe. An earlier partial fill is kept.
+- **`reduce_only`:** the broker must ensure such an order never opens, grows or reverses a position.
+
+### Known gaps
+
+Required by spec §13 and §19, but missing from the interface in §6.1:
+
+- Listing open orders and fills, for reconciliation after a restart.
+- Finding an order by idempotency key. After a timeout, repeating the request is safe, but it
+  places the order if the first attempt never arrived.
+- Fetching the instrument specification.
+
+## Paper broker (GOLD-005)
+
+Code: [`adapters/brokers/paper`](../adapters/brokers/paper). It implements the broker interface in
+memory and receives the market through `process_tick`.
+
+- **Fills:** an order fills only on a tick later than itself. Buys pay the ask, sells get the bid.
+  `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
+- **Positions:** one at a time. A second entry is refused while a position or entry is open.
+- **Exits:** pending exits reserve their quantity, so together they cannot exceed the position.
+  Cancel a partly filled entry before closing it, or its remainder can open the position again.
+- **Account:** balance changes when a position closes; equity also includes the open result.
+- **Determinism:** time comes from ticks and requests, and IDs are sequential.
+
+Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALREADY_OPEN`,
+`ENTRY_ALREADY_PENDING`, `INVALID_EXIT_LEVELS`, `INSUFFICIENT_MARGIN`, `NO_POSITION_TO_REDUCE`,
+`EXCEEDS_POSITION`.
+
+### Limits
+
+**Stop-loss and take-profit are stored but not executed.** There is also no slippage, commission,
+swap, margin call, latency model or currency conversion, and state is lost on restart. Results
+must not be used to judge a strategy.
+
+## Storage interface
+
+`OrderRepository` in [`core/domain/repositories.py`](../core/domain/repositories.py) stores the
+latest state of each order. It has no implementation yet.
