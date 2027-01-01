@@ -77,3 +77,65 @@ class AccountSnapshot:
         require_decimal("equity", self.equity)
         require_non_negative("margin_used", self.margin_used)
         require_decimal("margin_available", self.margin_available)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OpenTrade:
+    """A trade that is not flat yet, built from its fills.
+
+    quantity is what is still open and entered_quantity everything that was opened. cash is the
+    money received for sells minus the money paid for buys, in the quote currency. It becomes the
+    exact result once the trade is flat, without rounding an average price.
+    """
+
+    symbol: str
+    side: Side
+    quantity: Decimal
+    entered_quantity: Decimal
+    cash: Decimal
+    commission: Decimal
+    opened_at: datetime
+    updated_at: datetime
+
+    def __post_init__(self) -> None:
+        require_text("symbol", self.symbol)
+        require_enum("side", self.side, Side)
+        require_positive("quantity", self.quantity)
+        require_positive("entered_quantity", self.entered_quantity)
+        if self.quantity > self.entered_quantity:
+            raise DomainValidationError("quantity must not exceed entered_quantity")
+        require_decimal("cash", self.cash)
+        require_non_negative("commission", self.commission)
+        object.__setattr__(self, "opened_at", to_utc("opened_at", self.opened_at))
+        object.__setattr__(self, "updated_at", to_utc("updated_at", self.updated_at))
+        if self.updated_at < self.opened_at:
+            raise DomainValidationError("updated_at must not precede opened_at")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ClosedTrade:
+    """One completed trade, from flat to flat, including every partial entry and exit."""
+
+    symbol: str
+    side: Side
+    quantity: Decimal
+    gross_result: Decimal
+    commission: Decimal
+    opened_at: datetime
+    closed_at: datetime
+
+    def __post_init__(self) -> None:
+        require_text("symbol", self.symbol)
+        require_enum("side", self.side, Side)
+        require_positive("quantity", self.quantity)
+        require_decimal("gross_result", self.gross_result)
+        require_non_negative("commission", self.commission)
+        object.__setattr__(self, "opened_at", to_utc("opened_at", self.opened_at))
+        object.__setattr__(self, "closed_at", to_utc("closed_at", self.closed_at))
+        if self.closed_at < self.opened_at:
+            raise DomainValidationError("closed_at must not precede opened_at")
+
+    @property
+    def net_result(self) -> Decimal:
+        """Profit or loss after commission."""
+        return self.gross_result - self.commission

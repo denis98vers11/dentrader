@@ -15,8 +15,8 @@ The values are test parameters, not recommendations for real trading.
 
 AI components cannot override risk rules. Missing or unvalidated instrument data means no order.
 
-**Status:** contracts, settings and position sizing exist (GOLD-018a and b). The Risk Engine that
-applies them does not yet.
+**Status:** contracts, settings, position sizing and the daily state exist (GOLD-018a to c). The Risk
+Engine that applies them does not yet.
 
 ## Approved decisions
 
@@ -57,6 +57,23 @@ The planned loss is not a guarantee: if the price jumps past the stop, the real 
 
 The slippage, commission, stop distance, maximum size and instrument values in `.env.example` are
 placeholders. **Check them against the broker's specification.**
+
+## Daily loss and loss pause
+
+Code: [`core/risk/state.py`](../core/risk/state.py) and
+[`core/portfolio/trades.py`](../core/portfolio/trades.py).
+
+- **Equity at the reset** is the last known equity before it, so a price jump after the break counts
+  towards the new day. If trading time was missed, for example while the system was off, the current
+  equity is used.
+- **The limit is reached** when the loss is at least 1%. It is judged whenever the state is updated,
+  so it must be updated after every tick and fill.
+- **A trade** runs from flat to flat. Partial entries and exits count once, together with their
+  commission. Its result counts on the day it closes.
+- **The pause** starts when the third losing trade closes and keeps its full length, even across the
+  daily reset. The loss count starts again at zero afterwards.
+- **No equity at the reset:** trading stays blocked.
+- Deposits and withdrawals are not recognised. They would look like profit or loss.
 
 ## Configuration checks
 

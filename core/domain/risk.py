@@ -6,9 +6,11 @@ from decimal import Decimal
 
 from core.domain.enums import Side
 from core.domain.errors import DomainValidationError
+from core.domain.portfolio import OpenTrade
 from core.domain.validation import (
     ZERO,
     require_bool,
+    require_decimal,
     require_enum,
     require_non_negative,
     require_positive,
@@ -147,19 +149,27 @@ class RiskState:
 
     starting_equity is the equity at session_start, including any open position. Once
     daily_limit_hit is set, it stays set until the next session, even if equity recovers.
+    last_equity is the account equity at updated_at. open_trade must match the broker's position.
     """
 
     account_id: str
+    updated_at: datetime
+    last_equity: Decimal
     session_start: datetime
     starting_equity: Decimal
     daily_limit_hit: bool
     consecutive_losses: int
     paused_until: datetime | None
     kill_switch: KillSwitch | None
+    open_trade: OpenTrade | None
 
     def __post_init__(self) -> None:
         require_text("account_id", self.account_id)
+        object.__setattr__(self, "updated_at", to_utc("updated_at", self.updated_at))
+        require_decimal("last_equity", self.last_equity)
         object.__setattr__(self, "session_start", to_utc("session_start", self.session_start))
+        if self.updated_at < self.session_start:
+            raise DomainValidationError("updated_at must not precede session_start")
         require_positive("starting_equity", self.starting_equity)
         require_bool("daily_limit_hit", self.daily_limit_hit)
         if type(self.consecutive_losses) is not int or self.consecutive_losses < 0:
@@ -168,3 +178,5 @@ class RiskState:
             object.__setattr__(self, "paused_until", to_utc("paused_until", self.paused_until))
         if self.kill_switch is not None and not isinstance(self.kill_switch, KillSwitch):
             raise DomainValidationError("kill_switch must be a KillSwitch or None")
+        if self.open_trade is not None and not isinstance(self.open_trade, OpenTrade):
+            raise DomainValidationError("open_trade must be an OpenTrade or None")
