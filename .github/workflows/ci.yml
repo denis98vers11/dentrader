@@ -45,3 +45,19 @@ jobs:
       - name: Tests
         if: ${{ !cancelled() }}
         run: uv run --no-sync pytest
+
+  # One stable name for branch protection to require, whatever the matrix contains. It must run
+  # even when a check fails, because GitHub treats a skipped required job as passed.
+  required:
+    name: CI passed
+    if: ${{ always() }}
+    needs: [checks]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every check succeeded
+        env:
+          RESULT: ${{ needs.checks.result }}
+        run: |
+          echo "Checks: $RESULT"
+          test "$RESULT" = "success"

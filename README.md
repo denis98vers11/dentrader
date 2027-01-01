@@ -32,6 +32,20 @@ CI runs the same commands on Windows and Linux.
 | Types | `uv run mypy` |
 | Module boundaries | `uv run lint-imports` |
 
+## Continuous integration
+
+[The workflow](.github/workflows/ci.yml) runs every check above on Windows and Linux for each pull
+request and each push to `main`. Dependencies come only from `uv.lock`, actions are pinned to exact
+commits, and the workflow has read-only access. The `CI passed` job succeeds only if everything did.
+
+Branch protection is a GitHub setting, not part of this repository. Under
+**Settings > Rules > Rulesets**, create an active branch ruleset for the default branch:
+
+1. Require a pull request before merging. Require an approval only if someone else can give it,
+   because authors cannot approve their own pull requests.
+2. Require status checks to pass, and add `CI passed`. It can be selected after the first run.
+3. Block force pushes and restrict deletions.
+
 ## Configuration
 
 Settings come from environment variables, or from `.env` in the repository root. Copy
