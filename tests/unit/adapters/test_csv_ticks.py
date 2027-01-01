@@ -227,3 +227,42 @@ def test_memory_use_does_not_grow_with_the_file(tmp_path: Path) -> None:
 
     peak(100)  # fill caches first
     assert peak(20_000) < peak(2_000) * 1.5
+
+
+# Findings of the independent review
+
+
+@pytest.mark.parametrize(
+    "moment",
+    [
+        "9999-12-31T23:59:59Z",
+        "0001-01-01T00:00:00+05:00",
+        "1970-01-01T00:00:00Z",
+        "1989-12-31T23:59:59Z",
+        "2100-01-01T00:00:00Z",
+    ],
+)
+def test_impossible_years_only_cost_their_own_row(tmp_path: Path, moment: str) -> None:
+    file = read_with(tmp_path, f"{moment},2000.10,2000.40")
+    assert file.report.rejections == {Rejection.INVALID_TIMESTAMP: 1}
+
+
+@pytest.mark.parametrize(
+    ("header", "row"), [(f"{HEADER},bid_size,ask_size", GOOD), (HEADER, f"{GOOD},1,1")]
+)
+def test_rows_must_have_as_many_columns_as_the_header(
+    tmp_path: Path, header: str, row: str
+) -> None:
+    file = tick_file(write(tmp_path / "t.csv", row, header=header))
+    with pytest.raises(TickFileError, match="no valid ticks"):
+        list(file.read())
+    assert file.report.rejections == {Rejection.WRONG_COLUMN_COUNT: 1}
+
+
+def test_report_tells_when_the_last_row_may_be_cut_off(tmp_path: Path) -> None:
+    complete = tick_file(write(tmp_path / "a.csv", GOOD))
+    (tmp_path / "b.csv").write_text(f"{HEADER}\n{GOOD[:-1]}", encoding="utf-8")
+    cut = tick_file(tmp_path / "b.csv")
+    for file in (complete, cut):
+        assert len(list(file.read())) == 1
+    assert (complete.report.ends_mid_line, cut.report.ends_mid_line) == (False, True)

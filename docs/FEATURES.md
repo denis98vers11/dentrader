@@ -12,7 +12,7 @@ Code: [`core/features/vwap.py`](../core/features/vwap.py).
 - **Session:** starts at 17:00 America/New_York, which is 22:00 UTC in winter and 21:00 in summer.
 - **History needed:** one tick in the current session. There is no value before that.
 - Ticks and completed bars give exactly the same result.
-- Suspect ticks are included. They are marked on the bar and must be handled by the consumer.
+- Suspect ticks are included. The VWAP itself carries no mark for them.
 
 ## Indicators
 
@@ -43,8 +43,15 @@ separately, once per completed candle, from BID prices.
 Code: [`core/features/engine.py`](../core/features/engine.py). It receives accepted ticks and returns
 one `MarketFeatures` snapshot for the latest time. Replay and live data use the same engine.
 
-**Live use:** call `advance_to` regularly, even without ticks. Otherwise time stands still and a
-silent feed cannot be recognised as stale.
+**Ready for replay, not yet for a live feed.** Two rules must be decided before a live adapter exists:
+
+- A silent feed only becomes stale if `advance_to` is called regularly. But real ticks arrive slightly
+  late, and the engine refuses a tick older than the last reported time.
+- One tick with a wrong future time causes all correct ticks after it to be rejected, while the feed
+  still reports `OK`. It must be compared with the time it was received.
+
+The feed status does not check trading hours: a tick on a weekend is `OK`. That check belongs to the
+component that approves trades.
 
 Feed status, most serious first. Only `OK` permits a new trade:
 
@@ -55,8 +62,8 @@ Feed status, most serious first. Only `OK` permits a new trade:
 | `SUSPECT` | The latest tick is extreme, or the latest completed candle of any timeframe contains one |
 | `OK` | None of these |
 
-One suspect tick can therefore block trading until the 15m candle after its own has completed.
-Afterwards it still influences indicators with longer memory, which is not flagged.
+A suspect tick blocks trading at once, and again for one period after each candle containing it
+closes. In between, the status is `OK` although VWAP and unfinished candles include it. Afterwards it still influences indicators with longer memory, which is not flagged.
 
 Gaps:
 

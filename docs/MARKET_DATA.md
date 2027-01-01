@@ -29,7 +29,8 @@ timestamp,bid,ask,bid_size,ask_size
 ```
 
 - The two size columns are optional. They are accepted but not stored.
-- Timestamps need an explicit offset or `Z`, and at most microseconds.
+- Timestamps need an explicit offset or `Z`, at most microseconds, and a year from 1990 to 2099.
+- Every row needs as many columns as the header.
 - Prices are plain decimals: no exponent, quotes or thousands separators.
 - The dataset ID is the SHA-256 of the file. A tick ID is its first 12 characters plus the line
   number, so each tick leads back to an exact row.
@@ -44,7 +45,15 @@ timestamp,bid,ask,bid_size,ask_size
 | More rejected rows than the limit | Import fails at the end |
 
 The report counts every outcome, unexpected gaps and ticks outside trading hours. It lists the line
-and reason of the first 1,000 rejected rows.
+and reason of the first 1,000 rejected rows, and mentions a last row without a line ending, because a file that
+was cut off can end in a wrong but valid price.
+
+**Not detected yet:**
+
+- A tick with a wrong time in the future is accepted, and the correct ticks after it are rejected as
+  out of order. Check the reported period and rejected rows after each import.
+- The first tick of a file is not compared with earlier files, so a wrong unit or instrument is not
+  noticed. Ticks keep the suspect marks of the settings used when they were imported.
 
 To import a file into `research/datasets`, which Git ignores, and rebuild all candles:
 
@@ -78,6 +87,10 @@ Interfaces: [`core/market_data/storage.py`](../core/market_data/storage.py). Imp
 - **Exact:** prices are stored as text, so no digit is lost.
 - **Ticks** are split by dataset and UTC day. **Bars** are one file per timeframe, always replaced as
   a whole, because they can be rebuilt from ticks.
+- **Damage is reported:** the manifest lists the tick count of every day, so a missing or shortened
+  file is an error.
+- **Outdated candles cannot be read:** if candles could not be rebuilt after new ticks were stored,
+  reading them is an error until the same import command is run again.
 - Only one process may write at a time.
 
 ## Trading sessions

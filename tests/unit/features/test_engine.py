@@ -235,6 +235,14 @@ def test_short_silence_around_a_closure_keeps_history() -> None:
     assert available(engine) == [M1, M5, M15]
 
 
+def test_candles_missing_only_during_a_closure_do_not_count_as_lost() -> None:
+    """Eight open minutes are silent, yet 5m and 15m have ticks on both sides of the break."""
+    close = ny("2027-01-05 17:00")
+    engine = engine_with(*steady(close - 64 * MINUTE, 60), tick(close - 4 * MINUTE))
+    engine.add(tick(ny("2027-01-05 18:04")))
+    assert available(engine) == [M5, M15]
+
+
 def test_vwap_is_empty_during_the_break_after_a_session() -> None:
     engine = engine_with(tick(ny("2027-01-05 16:59")))
     engine.advance_to(ny("2027-01-05 17:00"))

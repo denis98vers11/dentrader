@@ -29,7 +29,19 @@ class TickStore(Protocol):
 
 
 class BarStore(Protocol):
-    """Keeps one series of bars per symbol and timeframe. Bars can be rebuilt from ticks."""
+    """Keeps one series of bars per symbol and timeframe. Bars can be rebuilt from ticks.
+
+    Bars are outdated from the moment new ticks are stored until every timeframe is rebuilt.
+    Between begin_rebuild and finish_rebuild only the rebuilding store itself may read them.
+    """
+
+    def begin_rebuild(self, symbol: str) -> bool:
+        """Mark the bars as outdated. Returns True if an earlier rebuild was never finished."""
+        ...
+
+    def finish_rebuild(self, symbol: str) -> None:
+        """Mark the bars as complete again."""
+        ...
 
     def replace(self, symbol: str, timeframe: Timeframe, bars: Iterable[Bar]) -> int:
         """Replace the whole series, or keep the old one on failure. Returns the bar count."""

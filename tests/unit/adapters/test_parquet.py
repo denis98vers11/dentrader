@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from adapters.storage.parquet import ParquetBarStore, ParquetTickStore
@@ -164,6 +165,35 @@ def test_damaged_storage_is_reported(tmp_path: Path) -> None:
         list(store.read(make.SYMBOL))
 
 
+def test_missing_or_shortened_day_files_are_reported(tmp_path: Path) -> None:
+    store = ParquetTickStore(tmp_path)
+    store.add(Dataset(ticks(MIDNIGHT - 2 * MINUTE, 4)))
+    path = next(tmp_path.rglob("2027-01-05.parquet"))
+    pl.read_parquet(path).head(1).write_parquet(path)
+    with pytest.raises(StorageError, match="1 ticks instead of 2"):
+        list(store.read(make.SYMBOL))
+    path.unlink()
+    with pytest.raises(StorageError, match="cannot read"):
+        list(store.read(make.SYMBOL))
+
+
+def test_dataset_without_manifest_is_reported(tmp_path: Path) -> None:
+    store = ParquetTickStore(tmp_path)
+    store.add(Dataset(ticks(make.NOW, 2)))
+    next(tmp_path.rglob("manifest.json")).unlink()
+    with pytest.raises(StorageError, match="manifest"):
+        list(store.read(make.SYMBOL))
+
+
+def test_files_with_another_layout_are_reported(tmp_path: Path) -> None:
+    store = ParquetTickStore(tmp_path)
+    store.add(Dataset(ticks(make.NOW, 2)))
+    path = next(tmp_path.rglob("*.parquet"))
+    pl.read_parquet(path).rename({"bid": "ask", "ask": "bid"}).write_parquet(path)
+    with pytest.raises(StorageError, match="layout"):
+        list(store.read(make.SYMBOL))
+
+
 # Bars
 
 
@@ -203,3 +233,32 @@ def test_invalid_bars_are_refused(tmp_path: Path) -> None:
         store.replace(make.SYMBOL, Timeframe.M1, [*bars(1), *bars(1)])
     with pytest.raises(StorageError, match="belong"):
         store.replace(make.SYMBOL, Timeframe.M5, bars(1))
+
+
+def test_write_that_stops_half_way_keeps_the_old_bars(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def half_written(frame: pl.DataFrame, path: Path) -> None:
+        path.write_bytes(b"half")
+        raise OSError("disk full")
+
+    store = ParquetBarStore(tmp_path)
+    store.replace(make.SYMBOL, Timeframe.M1, bars(4))
+    before = files(tmp_path)
+    monkeypatch.setattr(pl.DataFrame, "write_parquet", half_written)
+    with pytest.raises(StorageError, match="cannot replace M1"):
+        store.replace(make.SYMBOL, Timeframe.M1, bars(2))
+    assert files(tmp_path) == before
+    assert list(store.read(make.SYMBOL, Timeframe.M1)) == bars(4)
+
+
+def test_bars_cannot_be_read_elsewhere_during_a_rebuild(tmp_path: Path) -> None:
+    store, other = ParquetBarStore(tmp_path), ParquetBarStore(tmp_path)
+    store.replace(make.SYMBOL, Timeframe.M1, bars(2))
+    assert not store.begin_rebuild(make.SYMBOL)
+    assert list(store.read(make.SYMBOL, Timeframe.M1)) == bars(2)
+    with pytest.raises(StorageError, match="outdated"):
+        list(other.read(make.SYMBOL, Timeframe.M1))
+    assert other.begin_rebuild(make.SYMBOL)
+    other.finish_rebuild(make.SYMBOL)
+    assert list(ParquetBarStore(tmp_path).read(make.SYMBOL, Timeframe.M1)) == bars(2)

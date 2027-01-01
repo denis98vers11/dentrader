@@ -25,6 +25,9 @@ _HEADERS = {_REQUIRED_HEADER, f"{_REQUIRED_HEADER},bid_size,ask_size"}
 # silently cut nanoseconds.
 _TIMESTAMP = re.compile(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)", re.ASCII)
 _PRICE = re.compile(r"-?\d{1,9}(\.\d{1,9})?", re.ASCII)
+# Years outside this range are errors, such as 1970 for a missing time. They would also block
+# later imports, because the stored period would overlap everything.
+_YEARS = range(1990, 2100)
 _MAXIMUM_EXAMPLES = 1000
 
 
@@ -54,6 +57,8 @@ class ImportReport:
     rejections: Counter[Rejection] = field(default_factory=Counter)
     examples: list[tuple[int, Rejection]] = field(default_factory=list)
     """Line number and reason of the first rejected rows; the counts cover all of them."""
+    ends_mid_line: bool = False
+    """The last row has no line ending, so the file may have been cut off."""
 
     @property
     def rejected(self) -> int:
@@ -92,8 +97,8 @@ class CsvTickFile:
         """Yield accepted ticks one at a time, without loading the file into memory."""
         self.report = report = ImportReport()
         validator = TickValidator(self._symbol, self._limits)
-        for line_number, line in self._lines():
-            outcome = self._parse(line_number, line)
+        for line_number, line, columns in self._lines(report):
+            outcome = self._parse(line_number, line, columns)
             if isinstance(outcome, MarketTick):
                 checked = validator.check(outcome)
                 if checked is TickProblem.DUPLICATE:
@@ -116,8 +121,11 @@ class CsvTickFile:
         except OSError as error:
             raise TickFileError(f"cannot read {self._path.name}: {error.strerror}") from error
 
-    def _lines(self) -> Iterator[tuple[int, str]]:
-        """Yield numbered data rows. The header is line 1; blank lines are skipped."""
+    def _lines(self, report: ImportReport) -> Iterator[tuple[int, str, int]]:
+        """Yield line number, text and expected column count of each data row.
+
+        The header is line 1; blank lines are skipped.
+        """
         is_compressed = self._path.suffix == ".gz"
         try:
             with (
@@ -128,15 +136,17 @@ class CsvTickFile:
                 header = text.readline().strip()
                 if header not in _HEADERS:
                     raise TickFileError(f"{self._path.name} must start with {_REQUIRED_HEADER}")
+                columns = header.count(",") + 1
                 for line_number, line in enumerate(text, start=2):
+                    report.ends_mid_line = not line.endswith("\n")
                     if stripped := line.strip():
-                        yield line_number, stripped
+                        yield line_number, stripped, columns
         except (OSError, EOFError, zlib.error) as error:
             raise TickFileError(f"{self._path.name} is damaged or unreadable: {error}") from error
 
-    def _parse(self, line_number: int, line: str) -> MarketTick | Rejection:
+    def _parse(self, line_number: int, line: str, columns: int) -> MarketTick | Rejection:
         fields = line.split(",")
-        if len(fields) not in (3, 5):
+        if len(fields) != columns:
             return Rejection.WRONG_COLUMN_COUNT
         timestamp_text, bid_text, ask_text = fields[:3]
         if not _TIMESTAMP.fullmatch(timestamp_text):
@@ -144,6 +154,8 @@ class CsvTickFile:
         try:
             timestamp = datetime.fromisoformat(timestamp_text)
         except ValueError:
+            return Rejection.INVALID_TIMESTAMP
+        if timestamp.year not in _YEARS:
             return Rejection.INVALID_TIMESTAMP
         if not _PRICE.fullmatch(bid_text) or not _PRICE.fullmatch(ask_text):
             return Rejection.INVALID_PRICE

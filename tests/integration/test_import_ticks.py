@@ -8,6 +8,7 @@ import pytest
 from adapters.storage.parquet import ParquetBarStore, ParquetTickStore
 from core.config.settings import Settings
 from core.domain.enums import Timeframe
+from core.market_data.storage import StorageError
 from scripts.import_ticks import main
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,3 +75,39 @@ def test_bad_file_fails_clearly_and_stores_nothing(
     assert main([str(file), "--source", "test"]) == 1
     assert "1 of 101 rows rejected" in capsys.readouterr().err
     assert not list(Path("research/datasets").rglob("*.parquet"))
+
+
+def test_interrupted_rebuild_is_noticed_and_repaired_by_running_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main([str(write(tmp_path / "a.csv", START, 601)), "--source", "test"]) == 0
+    later = str(write(tmp_path / "b.csv", START + timedelta(seconds=601), 600))
+    replace = Path.replace
+
+    def locked(path: Path, target: Path) -> Path:
+        if target.name == "M5.parquet":
+            raise PermissionError(13, "file is open")
+        return replace(path, target)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "replace", locked)
+        assert main([later, "--source", "test"]) == 1
+    assert "Run the same command again" in capsys.readouterr().err
+    with pytest.raises(StorageError, match="outdated"):
+        count(Timeframe.M1)
+
+    # Another file that fails must not declare the outdated candles complete.
+    bad = str(write(tmp_path / "c.csv", START + timedelta(days=1), 10, "bad row"))
+    assert main([bad, "--source", "test"]) == 1
+    with pytest.raises(StorageError, match="outdated"):
+        count(Timeframe.M1)
+
+    assert main([later, "--source", "test"]) == 0
+    assert [count(t) for t in (Timeframe.M1, Timeframe.M5)] == [20, 4]
+
+
+def test_failed_import_keeps_existing_candles_usable(tmp_path: Path) -> None:
+    assert main([str(write(tmp_path / "a.csv", START, 601)), "--source", "test"]) == 0
+    bad = str(write(tmp_path / "b.csv", START + timedelta(days=1), 10, "bad row"))
+    assert main([bad, "--source", "test"]) == 1
+    assert count(Timeframe.M1) == 10

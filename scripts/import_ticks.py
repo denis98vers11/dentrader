@@ -32,15 +32,27 @@ def main(arguments: Sequence[str] | None = None) -> int:
             source=options.source,
             limits=settings.data_quality_limits,
         )
-        ticks = ParquetTickStore(options.data)
+        ticks, bars = ParquetTickStore(options.data), ParquetBarStore(options.data)
+        # Before the ticks, so that candles are never silently older than the stored ticks.
+        was_unfinished = bars.begin_rebuild(settings.symbol)
         try:
             is_new = ticks.add(file)
+        except Exception:
+            if not was_unfinished:  # No ticks were added, so the candles are still right.
+                bars.finish_rebuild(settings.symbol)
+            raise
         finally:
             _print_report(file.report)
-        print(f"Dataset {file.dataset_id[:12]}: {'stored' if is_new else 'already stored'}")
-        _rebuild_bars(settings.symbol, ticks, ParquetBarStore(options.data))
-    except (ConfigurationError, TickFileError, StorageError, ValueError) as error:
+    except (ConfigurationError, TickFileError, StorageError, OSError, ValueError) as error:
         print(f"Import failed: {error}", file=sys.stderr)
+        return 1
+    print(f"Dataset {file.dataset_id[:12]}: {'stored' if is_new else 'already stored'}")
+    try:
+        _rebuild_bars(settings.symbol, ticks, bars)
+        bars.finish_rebuild(settings.symbol)
+    except (StorageError, OSError, ValueError) as error:
+        print(f"Candles were not rebuilt: {error}", file=sys.stderr)
+        print("The ticks are stored. Run the same command again.", file=sys.stderr)
         return 1
     return 0
 
@@ -66,6 +78,8 @@ def _print_report(report: ImportReport) -> None:
         print(f"    {reason.value}: {count}")
     for line, reason in report.examples[:_SHOWN_EXAMPLES]:
         print(f"    line {line}: {reason.value}")
+    if report.ends_mid_line:
+        print("The last row has no line ending. Check that the file is complete.")
     print(f"Period: {report.first_timestamp} to {report.last_timestamp}")
     print(f"Unexpected gaps: {report.unexpected_gaps}")
     print(f"Ticks outside trading hours: {report.outside_trading_hours}")
