@@ -1,5 +1,6 @@
 import logging
 import traceback
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -15,6 +16,11 @@ REQUIRED = {
     "RISK_PER_TRADE": "0.0025",
     "DAILY_LOSS_LIMIT": "0.01",
     "MAX_OPEN_POSITIONS": "1",
+    "STALE_AFTER_SECONDS": "5",
+    "UNEXPECTED_GAP_SECONDS": "300",
+    "MAX_SPREAD": "1.00",
+    "MAX_TICK_MOVE": "0.01",
+    "MAX_REJECTED_ROWS": "0.001",
 }
 SECRET = "hunter2-do-not-leak"
 
@@ -102,6 +108,35 @@ def test_invalid_risk_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, va
     monkeypatch.setenv(name, value)
     with pytest.raises(ConfigurationError):
         load_settings()
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("STALE_AFTER_SECONDS", "0"),
+        ("STALE_AFTER_SECONDS", "5000"),  # milliseconds by mistake
+        ("UNEXPECTED_GAP_SECONDS", "300000"),
+        ("UNEXPECTED_GAP_SECONDS", "4"),  # below the stale threshold
+        ("MAX_SPREAD", "0"),
+        ("MAX_TICK_MOVE", "1"),  # a percentage by mistake
+        ("MAX_REJECTED_ROWS", "-0.1"),
+    ],
+)
+def test_invalid_quality_values_fail(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigurationError):
+        load_settings()
+
+
+def test_quality_settings_become_limits() -> None:
+    limits = load_settings().data_quality_limits
+    assert limits.stale_after == timedelta(seconds=5)
+    assert limits.unexpected_gap == timedelta(minutes=5)
+    assert limits.maximum_spread == Decimal("1.00")
+    assert limits.maximum_tick_move == Decimal("0.01")
+    assert limits.maximum_rejected_rows == Decimal("0.001")
 
 
 def test_sanity_ceilings_are_inclusive(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,6 @@
 """Application settings, read from environment variables and an optional .env file."""
 
+from datetime import timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal, Self
@@ -8,6 +9,7 @@ from pydantic import SecretStr, ValidationError, field_validator, model_validato
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from core.domain.risk import RiskLimits
+from core.market_data.quality import DataQualityLimits
 
 
 class ConfigurationError(RuntimeError):
@@ -33,6 +35,11 @@ class Settings(BaseSettings):
     risk_per_trade: Decimal
     daily_loss_limit: Decimal
     max_open_positions: int
+    stale_after_seconds: int
+    unexpected_gap_seconds: int
+    max_spread: Decimal
+    max_tick_move: Decimal
+    max_rejected_rows: Decimal
 
     enable_live_trading: bool = False
     broker_provider: Literal["none"] = "none"
@@ -49,8 +56,8 @@ class Settings(BaseSettings):
         return value
 
     @model_validator(mode="after")
-    def _check_risk_limits(self) -> Self:
-        _ = self.risk_limits
+    def _check_limits(self) -> Self:
+        _ = self.risk_limits, self.data_quality_limits
         return self
 
     @property
@@ -61,6 +68,16 @@ class Settings(BaseSettings):
             maximum_open_positions=self.max_open_positions,
         )
 
+    @property
+    def data_quality_limits(self) -> DataQualityLimits:
+        return DataQualityLimits(
+            stale_after=timedelta(seconds=self.stale_after_seconds),
+            unexpected_gap=timedelta(seconds=self.unexpected_gap_seconds),
+            maximum_spread=self.max_spread,
+            maximum_tick_move=self.max_tick_move,
+            maximum_rejected_rows=self.max_rejected_rows,
+        )
+
 
 def load_settings(env_file: Path | None = Path(".env")) -> Settings:
     """Load and validate settings, or raise ConfigurationError listing every problem."""
@@ -68,7 +85,7 @@ def load_settings(env_file: Path | None = Path(".env")) -> Settings:
         return Settings(_env_file=env_file)
     except ValidationError as error:
         problems = [
-            f"{'.'.join(map(str, item['loc'])).upper() or 'RISK LIMITS'}: {item['msg']}"
+            f"{'.'.join(map(str, item['loc'])).upper() or 'LIMITS'}: {item['msg']}"
             for item in error.errors(include_input=False, include_context=False, include_url=False)
         ]
     # Raised outside the handler so the original error, which holds raw input, is not chained.

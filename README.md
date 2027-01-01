@@ -59,6 +59,11 @@ missing. `.env` is ignored by Git; never commit credentials.
 | `RISK_PER_TRADE` | Yes | Fraction of equity, up to `0.05` (`0.0025` is 0.25%) |
 | `DAILY_LOSS_LIMIT` | Yes | Fraction of equity, up to `0.20`, not below `RISK_PER_TRADE` |
 | `MAX_OPEN_POSITIONS` | Yes | `1` |
+| `STALE_AFTER_SECONDS` | Yes | Whole seconds, not above `UNEXPECTED_GAP_SECONDS` |
+| `UNEXPECTED_GAP_SECONDS` | Yes | Whole seconds, up to `3600` |
+| `MAX_SPREAD` | Yes | Price units (USD per ounce) |
+| `MAX_TICK_MOVE` | Yes | Fraction of price, up to `0.10` (`0.01` is 1%) |
+| `MAX_REJECTED_ROWS` | Yes | Fraction of rows, up to `0.10` (`0.001` is 0.1%) |
 | `ENABLE_LIVE_TRADING` | No | `false` |
 | `BROKER_PROVIDER` | No | `none` (no external broker) |
 | `APP_ENV` | No | `development`, `test`, `production` |

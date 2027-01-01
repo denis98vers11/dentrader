@@ -17,7 +17,7 @@ Rules for every model:
 | Model | Key rules |
 |---|---|
 | `MarketTick` | Positive prices, ask not below bid. Stale and duplicate checks belong to Sprint 2 |
-| `Candle` | Consistent OHLC; spans exactly its timeframe; known only from `close_time` |
+| `Candle` | BID prices; consistent OHLC; spans exactly its timeframe; known only from `close_time` |
 | `InstrumentSpec` | Contract size, tick size, lot limits; no defaults |
 | `TradingSignal` | Confidence 0 to 1; exits on the right sides; `NO_TRADE` has no exits |
 | `StrategyResult` | Signal, reason codes, and a holding time for trades |
@@ -50,8 +50,24 @@ fill. `CREATED` and `SUBMITTED` may become `REJECTED`. Further partial fills are
 - The gate proves that a request matches a decision, not that the Risk Engine issued it. Python
   cannot prevent trusted code from constructing a `RiskDecision`.
 - `RiskDecision` does not limit reuse; the broker's idempotency key prevents duplicate orders.
-- Whether candles use bid, ask or mid prices is undecided and must be settled in Sprint 2.
 - Strategy parameters and regime, also required by §2.3, will be recorded with the decision log.
+
+## Market data and features (GOLD-008)
+
+| Model | Key rules |
+|---|---|
+| `SpreadStats` | Closing, minimum, maximum and total spread of one bar |
+| `Bar` | BID `Candle`, its `SpreadStats`, the sum of BID prices, and a suspect flag |
+| `TimeframeFeatures` | Indicators at one completed candle; `None` until warm |
+| `MarketFeatures` | One decision time: feed status, spread, VWAP and each timeframe |
+| `DataQualityLimits` | Configured thresholds for stale, extreme and rejected data |
+
+- **Sums, not averages:** bars store totals, so 1m bars combine into larger ones, and into VWAP,
+  without rounding.
+- **No look-ahead:** `MarketFeatures` rejects a candle that closed after the decision time.
+- **Usable data:** only `FeedStatus.OK` is usable. `STALE`, `SUSPECT` and `DISCONNECTED` are not.
+- **Floats:** indicators are floats and reject `Decimal`, so statistics and money stay separate.
+  Spread and VWAP are `Decimal`.
 
 ## Broker interface (GOLD-004)
 

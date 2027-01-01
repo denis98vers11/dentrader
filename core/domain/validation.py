@@ -56,6 +56,14 @@ def require_confidence(name: str, value: object) -> None:
         raise DomainValidationError(f"{name} must be between 0 and 1, got {value}")
 
 
+def require_finite_float(name: str, value: object) -> None:
+    """For statistics only. Decimals are rejected so that money never mixes with them."""
+    if not isinstance(value, float):
+        raise DomainValidationError(f"{name} must be a float, got {type(value).__name__}")
+    if not math.isfinite(value):
+        raise DomainValidationError(f"{name} must be finite, got {value}")
+
+
 def to_utc(name: str, value: object) -> datetime:
     """Return the same instant in UTC, rejecting timestamps without a timezone."""
     if not isinstance(value, datetime):

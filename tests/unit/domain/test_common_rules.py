@@ -26,6 +26,11 @@ ALL_MODELS: list[Factory] = [
     make.fill,
     make.position,
     make.account,
+    make.spread_stats,
+    make.bar,
+    make.timeframe_features,
+    make.market_features,
+    make.quality_limits,
 ]
 
 
