@@ -31,6 +31,6 @@ Strategies propose; only risk-approved requests reach a broker.
 | Domain models, configuration, broker interface | Implemented |
 | Paper broker | Skeleton; see [its limits](API_CONTRACTS.md#paper-broker-gold-005) |
 | Risk Engine | Not implemented; **no sprint in the spec owns the first version** |
-| Market data and features | Sprint 2; contracts only, see [MARKET_DATA.md](MARKET_DATA.md) |
+| Market data and features | Sprint 2, in progress; see [MARKET_DATA.md](MARKET_DATA.md) |
 | Strategies, backtesting, regime, API, worker | Later sprints |
 | Live trading | Not supported |

@@ -1,6 +1,6 @@
 # ADR 0005: Market data contracts
 
-**Status:** Proposed, awaiting the GOLD-008 contract review
+**Status:** Accepted
 
 ## Decision
 

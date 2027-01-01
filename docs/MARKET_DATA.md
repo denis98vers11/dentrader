@@ -1,6 +1,6 @@
 # Market data
 
-Decisions approved for Sprint 2. Only the contracts and settings (GOLD-008) exist so far.
+Decisions approved for Sprint 2. Contracts, settings and the session calendar exist so far.
 
 | Topic | Decision |
 |---|---|
@@ -17,6 +17,27 @@ Decisions approved for Sprint 2. Only the contracts and settings (GOLD-008) exis
 | Holidays | No calendar yet; they appear as gaps |
 
 Thresholds are configurable starting points, not validated values.
+
+## Trading sessions
+
+Code: [`core/market_data/sessions.py`](../core/market_data/sessions.py). All rules use New York time
+and follow its clock changes; results are in UTC.
+
+| Period | Rule |
+|---|---|
+| Session | 17:00 to 17:00. It lasts 23 or 25 hours when clocks change |
+| Daily break | 17:00 to 18:00, Monday to Thursday |
+| Weekend | Friday 17:00 to Sunday 18:00 |
+
+The first hour of each session falls in the break, so its first ticks normally arrive at 18:00.
+Brokers differ slightly. **These hours must be checked against the real tick data.**
+
+Only scheduled open time counts when judging silence between two ticks:
+
+- `NONE`: within the limit.
+- `EXPECTED_CLOSURE`: longer, but explained by a break or weekend.
+- `UNEXPECTED`: more open time than the limit was missed. Silence before and after a closure is
+  added together. Holidays and early closes also appear here.
 
 ## Deviation from the specification
 
