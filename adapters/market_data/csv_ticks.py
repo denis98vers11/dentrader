@@ -4,10 +4,11 @@ import gzip
 import hashlib
 import re
 import zlib
+from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import Enum
 from io import TextIOWrapper
@@ -29,6 +30,8 @@ _PRICE = re.compile(r"-?\d{1,9}(\.\d{1,9})?", re.ASCII)
 # later imports, because the stored period would overlap everything.
 _YEARS = range(1990, 2100)
 _MAXIMUM_EXAMPLES = 1000
+_LARGE_JUMP = timedelta(minutes=1)
+"""Rows that are merely out of order are late by much less than this."""
 
 
 class TickFileError(Exception):
@@ -69,6 +72,49 @@ class ImportReport:
         return self.accepted + self.duplicates + self.rejected
 
 
+class _FutureTimeCheck:
+    """Finds an accepted row whose wrong time lies in the future.
+
+    Such a row jumps ahead, and the correct rows after it then seem to be out of order. They fit
+    exactly into the time that it skipped, which an ordinary late row does not.
+    """
+
+    def __init__(self) -> None:
+        self._starts: list[datetime] = []
+        self._jumps: list[tuple[int, datetime]] = []
+        self._first: tuple[int, datetime] | None = None
+        self._last: tuple[int, datetime] | None = None
+        self._accepted = 0
+
+    def accept(self, line_number: int, moment: datetime) -> None:
+        current = (line_number, moment)
+        if self._last is None:
+            self._first = current
+        elif moment - self._last[1] > _LARGE_JUMP:
+            self._starts.append(self._last[1])
+            self._jumps.append(current)
+        self._last = current
+        self._accepted += 1
+
+    def cause_of(self, late: datetime) -> tuple[int, datetime] | None:
+        """Return the row that wrongly made this one look out of order, if there is one."""
+        if self._last is None or self._last[1] - late <= _LARGE_JUMP:
+            return None
+        if self._accepted == 1:
+            return self._first
+        index = bisect_right(self._starts, late) - 1
+        if index >= 0 and late < self._jumps[index][1]:
+            return self._jumps[index]
+        return None
+
+    def lone_last_row(self, limit: timedelta) -> tuple[int, datetime] | None:
+        """Return the last row if it alone follows an unexpected gap."""
+        if self._last is None or not self._jumps or self._jumps[-1] != self._last:
+            return None
+        kind = classify_gap(self._starts[-1], self._last[1], limit=limit)
+        return self._last if kind is GapKind.UNEXPECTED else None
+
+
 class CsvTickFile:
     """One tick file. Implements HistoricalTickSource."""
 
@@ -97,6 +143,7 @@ class CsvTickFile:
         """Yield accepted ticks one at a time, without loading the file into memory."""
         self.report = report = ImportReport()
         validator = TickValidator(self._symbol, self._limits)
+        times = _FutureTimeCheck()
         for line_number, line, columns in self._lines(report):
             outcome = self._parse(line_number, line, columns)
             if isinstance(outcome, MarketTick):
@@ -105,14 +152,28 @@ class CsvTickFile:
                     report.duplicates += 1
                     continue
                 if isinstance(checked, ValidatedTick):
+                    times.accept(line_number, outcome.timestamp)
                     self._count(report, checked)
                     yield checked
                     continue
+                if cause := times.cause_of(outcome.timestamp):
+                    raise self._future_time(
+                        cause, f"line {line_number} goes back to {outcome.timestamp.isoformat()}"
+                    )
                 outcome = Rejection.OUT_OF_ORDER
             report.rejections[outcome] += 1
             if len(report.examples) < _MAXIMUM_EXAMPLES:
                 report.examples.append((line_number, outcome))
+        if cause := times.lone_last_row(self._limits.unexpected_gap):
+            raise self._future_time(cause, "it is the only row after an unexpected gap")
         self._check_result(report)
+
+    def _future_time(self, row: tuple[int, datetime], reason: str) -> TickFileError:
+        line_number, moment = row
+        return TickFileError(
+            f"{self._path.name}: line {line_number} probably has a wrong time in the future, "
+            f"{moment.isoformat()}, because {reason}. Correct or remove that row and import again"
+        )
 
     def _hash(self) -> str:
         try:

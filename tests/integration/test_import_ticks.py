@@ -111,3 +111,21 @@ def test_failed_import_keeps_existing_candles_usable(tmp_path: Path) -> None:
     bad = str(write(tmp_path / "b.csv", START + timedelta(days=1), 10, "bad row"))
     assert main([bad, "--source", "test"]) == 1
     assert count(Timeframe.M1) == 10
+
+
+def test_wrong_future_time_stops_the_import_until_the_row_is_corrected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    file = write(tmp_path / "a.csv", START, 5000)
+    rows = file.read_text(encoding="utf-8").splitlines()
+    good = rows[3000]
+    rows[3000] = good.replace("2027-", "2028-")
+    file.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert main([str(file), "--source", "test"]) == 1
+    assert "a.csv: line 3001 probably has a wrong time" in capsys.readouterr().err
+    assert not list(Path("research/datasets").rglob("*.parquet"))
+
+    rows[3000] = good
+    file.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    assert main([str(file), "--source", "test"]) == 0
+    assert len(list(ParquetTickStore(Path("research/datasets")).read("XAUUSD"))) == 5000

@@ -266,3 +266,73 @@ def test_report_tells_when_the_last_row_may_be_cut_off(tmp_path: Path) -> None:
     for file in (complete, cut):
         assert len(list(file.read())) == 1
     assert (complete.report.ends_mid_line, cut.report.ends_mid_line) == (False, True)
+
+
+# Wrong times in the future
+
+
+def at(seconds: float, price: str = "2000.10") -> str:
+    return f"{(START + timedelta(seconds=seconds)).isoformat()},{price},2000.40"
+
+
+DAY = 86400
+
+
+@pytest.mark.parametrize(
+    ("bad_rows", "line"),
+    [
+        pytest.param([at(20 + 190)], 22, id="minutes-ahead"),
+        pytest.param([at(20 + DAY)], 22, id="a-day-ahead"),
+        pytest.param([at(DAY), at(DAY + 1)], 22, id="two-wrong-rows"),
+        pytest.param([at(DAY), at(2 * DAY)], 22, id="two-wrong-jumps"),
+    ],
+)
+def test_file_with_a_wrong_future_time_is_refused_and_names_the_row(
+    tmp_path: Path, bad_rows: list[str], line: int
+) -> None:
+    rows = [*good_rows(20), *bad_rows, *(at(20 + i) for i in range(20))]
+    file = tick_file(write(tmp_path / "t.csv", *rows), **LENIENT)
+    with pytest.raises(TickFileError, match=rf"line {line} probably has a wrong time") as error:
+        list(file.read())
+    assert f"line {22 + len(bad_rows)} goes back" in str(error.value)
+
+
+def test_wrong_future_time_in_the_first_row_is_refused(tmp_path: Path) -> None:
+    file = tick_file(write(tmp_path / "t.csv", at(DAY), *good_rows(20)), **LENIENT)
+    with pytest.raises(TickFileError, match="line 2 probably"):
+        list(file.read())
+
+
+def test_wrong_future_time_in_the_last_row_is_refused(tmp_path: Path) -> None:
+    file = tick_file(write(tmp_path / "t.csv", *good_rows(20), at(366 * DAY)), **LENIENT)
+    with pytest.raises(TickFileError, match=r"line 22 probably .* only row after"):
+        list(file.read())
+
+
+def test_real_gaps_and_closures_are_not_mistaken_for_wrong_times(tmp_path: Path) -> None:
+    after_gap = [at(3600), at(3601)]
+    reopening = "2027-01-04T23:00:00Z,2000.10,2000.40"
+    file = tick_file(write(tmp_path / "t.csv", *good_rows(20), *after_gap, reopening))
+    # The single last tick follows an unexpected gap of hours plus the break, so add one more.
+    with pytest.raises(TickFileError, match="only row after"):
+        list(file.read())
+    more = [reopening, reopening.replace("00Z", "01Z")]
+    file = tick_file(write(tmp_path / "t.csv", *good_rows(20), *after_gap, *more))
+    assert len(list(file.read())) == 24
+    before_break = ["2027-01-04T21:59:58Z,2000.10,2000.40", "2027-01-04T21:59:59Z,2000.10,2000.40"]
+    file = tick_file(write(tmp_path / "t.csv", *before_break, reopening))
+    assert len(list(file.read())) == 3
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        pytest.param(at(3599), id="slightly-late-after-a-gap"),
+        pytest.param(at(5), id="old-row-from-before-the-gap"),
+    ],
+)
+def test_ordinary_late_rows_only_cost_themselves(tmp_path: Path, late: str) -> None:
+    rows = [*good_rows(20), at(3600), late, at(3601)]
+    file = tick_file(write(tmp_path / "t.csv", *rows), **LENIENT)
+    assert len(list(file.read())) == 22
+    assert file.report.rejections == {Rejection.OUT_OF_ORDER: 1}

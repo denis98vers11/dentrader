@@ -42,16 +42,24 @@ timestamp,bid,ask,bid_size,ask_size
 | Exact repeat of the previous tick | Dropped and counted |
 | Same time, different price | Kept, in file order |
 | Extreme spread or move | Kept and marked suspect; returning from a bad price is marked too |
+| Time wrongly in the future | Import stops and names the row |
 | More rejected rows than the limit | Import fails at the end |
 
 The report counts every outcome, unexpected gaps and ticks outside trading hours. It lists the line
 and reason of the first 1,000 rejected rows, and mentions a last row without a line ending, because a file that
 was cut off can end in a wrong but valid price.
 
+A time counts as wrongly in the future in three cases:
+
+- It jumps ahead, and a later row goes back by more than one minute into the time that was skipped.
+- The first row is more than one minute ahead of the second.
+- The last row alone follows an unexpected gap. In rare cases that row is genuine; remove it to import
+  the rest.
+
 **Not detected yet:**
 
-- A tick with a wrong time in the future is accepted, and the correct ticks after it are rejected as
-  out of order. Check the reported period and rejected rows after each import.
+- A wrong future time of up to one minute, or in several rows at the very end of the file. Check the
+  reported period and rejected rows after each import.
 - The first tick of a file is not compared with earlier files, so a wrong unit or instrument is not
   noticed. Ticks keep the suspect marks of the settings used when they were imported.
 
