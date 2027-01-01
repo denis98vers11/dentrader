@@ -162,6 +162,32 @@ async def test_kill_switch_stops_a_partly_filled_entry_and_allows_the_exit() -> 
     assert await reason(system) == "KILL_SWITCH"
 
 
+async def test_daily_limit_stays_hit_after_the_price_recovers() -> None:
+    scenario = Scenario()
+    system = await scenario.begin()
+    await scenario.buy()
+    await scenario.move()
+    await scenario.move("1982.00")  # far through the stop: more than 1% lost for a moment
+    assert system.account.equity < D(9900)
+    await scenario.move()  # the exit fills at the old price
+    assert system.positions == ()
+    assert system.account.equity > D(9980)
+    assert kill_reason(system) is None
+    assert await reason(system) == "DAILY_LOSS_LIMIT"
+
+
+async def test_partly_filled_entry_is_cancelled_when_the_feed_turns_bad() -> None:
+    scenario = Scenario(fill_model=LimitedFill(D("0.03")))
+    system = await scenario.begin()
+    order = await scenario.buy()
+    await scenario.move()
+    await scenario.move(spread="1.01")
+    cancelled = await system.broker.get_order(order.order_id)
+    assert (cancelled.status, cancelled.filled_quantity) == (OrderStatus.CANCELLED, D("0.06"))
+    await scenario.move()
+    assert system.positions[0].quantity == D("0.06")
+
+
 async def test_lost_fill_stops_entries_until_a_person_has_checked() -> None:
     scenario = Scenario()
     system = await scenario.begin()

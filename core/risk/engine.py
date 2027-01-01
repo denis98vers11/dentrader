@@ -175,7 +175,8 @@ class RiskEngine:
     ) -> list[RiskReason]:
         reasons = []
         is_same_market = (features.symbol, features.tick_id) == (quote.symbol, quote.tick_id)
-        if not features.is_usable or not is_same_market or not self._is_recent(features, now):
+        is_recent = self._is_recent(features, now) and self._is_recent(quote, now)
+        if not features.is_usable or not is_same_market or not is_recent:
             reasons.append(RiskReason.FEED_NOT_OK)
         if not self._is_recent(signal, now):
             reasons.append(RiskReason.SIGNAL_EXPIRED)
@@ -197,7 +198,7 @@ class RiskEngine:
         return []
 
     def _is_recent(
-        self, item: TradingSignal | MarketFeatures | AccountSnapshot, now: datetime
+        self, item: TradingSignal | MarketFeatures | MarketTick | AccountSnapshot, now: datetime
     ) -> bool:
         """A time in the future is as wrong as an old one."""
         return item.timestamp <= now <= item.timestamp + self.limits.decision_validity

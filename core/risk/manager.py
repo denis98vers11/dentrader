@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Protocol
 
@@ -17,7 +17,7 @@ from core.domain.signals import TradingSignal
 from core.domain.validation import require_text
 from core.risk.consistency import account_problem, exposure_problem
 from core.risk.engine import RiskEngine
-from core.risk.state import start_state, update_state
+from core.risk.state import UpdateError, add_fills, drop_trade, start_state, update_state
 
 _log = logging.getLogger(__name__)
 
@@ -91,8 +91,16 @@ class RiskManager:
         if self._state is None:
             return
         state = self._state
-        # Never recorded, because a wrong equity at the daily reset would distort the loss limit.
+        # A wrong equity at the daily reset would distort the loss limit, so only fills count.
         if problem := account_problem(account, positions):
+            if account.account_id == state.account_id:
+                state, _ = add_fills(
+                    state,
+                    fills,
+                    now=max(account.timestamp, state.updated_at),
+                    contract_size=self._engine.instrument.contract_size,
+                    limits=self._engine.limits,
+                )
             self._replace(_killed(state, problem, account.timestamp))
             return
         try:
@@ -104,20 +112,30 @@ class RiskManager:
                 limits=self._engine.limits,
             )
             problem = exposure_problem(state, positions)
-        except ValueError as error:
+        except UpdateError as error:
+            state = error.state
             problem = f"INVALID_UPDATE: {error}"
         if problem is not None:
             state = _killed(state, problem, account.timestamp)
         self._replace(state)
 
     def activate_kill_switch(self, reason: str, at: datetime) -> None:
-        """Stop all entries until reset_kill_switch. Positions stay open and can be closed."""
+        """Stop all entries until reset_kill_switch. Positions stay open and can be closed.
+
+        Always takes effect, even with an empty reason or a time without a zone. Raises
+        RiskStateError afterwards if it could not be saved and would be lost in a restart.
+        """
+        reason = reason.strip() or "UNSPECIFIED"
+        if at.utcoffset() is None:
+            at = at.replace(tzinfo=UTC)
         if self._state is None:
             # Entries are already impossible; this keeps them so after a first start.
             self._early_kill = self._early_kill or KillSwitch(activated_at=at, reason=reason)
             _log.critical("kill switch activated without a risk state: %s", reason)
-            return
-        self._replace(_killed(self._state, reason, at))
+        else:
+            self._replace(_killed(self._state, reason, at))
+        if self._state is None or not self._is_saved:
+            raise RiskStateError("the kill switch is active, but a restart would lose it")
 
     def reset_kill_switch(
         self,
@@ -128,8 +146,9 @@ class RiskManager:
     ) -> None:
         """Permit entries again. Only for a person who has understood and removed the cause.
 
-        Raises ValueError while the data is still contradictory. If the account is flat, a recorded
-        trade that no longer exists is dropped. Daily limit, loss count and pause are kept.
+        Raises ValueError while the data is outdated or contradictory. If the account is flat, a
+        recorded trade that no longer exists is dropped and counted as a loss, because its result
+        is unknown. Daily limit, loss count and pause are kept.
         """
         require_text("reason", reason)
         if self._state is None:
@@ -139,7 +158,9 @@ class RiskManager:
             return
         state = replace(self._state, kill_switch=None)
         if not positions:
-            state = replace(state, open_trade=None)
+            state = drop_trade(state, account.timestamp, self._engine.limits)
+        if account.timestamp < state.updated_at:
+            raise ValueError("the account snapshot is older than the state")
         if account.account_id != state.account_id:
             raise ValueError(f"state belongs to account {state.account_id}")
         if problem := account_problem(account, positions) or exposure_problem(state, positions):

@@ -115,7 +115,8 @@ async def test_no_approval_ever_breaks_a_rule(seed: int, fill_model: FillModel) 
         local = now.astimezone(NEW_YORK)
         assert not 16 * 60 + 45 <= local.hour * 60 + local.minute < 18 * 60
 
-    # The run is only meaningful if it really reached the limits.
+    # The run is only meaningful if the rules really refused something. The daily limit itself is
+    # reached in test_risk_failures, as the planned loss already refuses entries close to it.
     reasons = Counter(code for item in system.entries for code in item.decision.reason.split(","))
     assert {"LOSS_PAUSE", "MARKET_CLOSING", "POSITION_ALREADY_OPEN"} <= set(reasons)
     assert reasons["DAILY_LOSS_LIMIT"] > 0

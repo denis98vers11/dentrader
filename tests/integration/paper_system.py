@@ -1,8 +1,8 @@
 """Market data, features, Risk Engine and paper broker wired together as an application would.
 
 This is test code, not the later execution engine. It fulfils the duties listed in
-docs/RISK_POLICY.md: one order per signal, and cancelling pending entries on a kill switch. It also
-closes positions at their stop, which the paper broker does not do yet.
+docs/RISK_POLICY.md: one order per signal, and cancelling entries that are no longer allowed. It
+also closes positions at their stop, which the paper broker does not do yet.
 """
 
 from dataclasses import dataclass, field
@@ -16,9 +16,11 @@ from core.domain.orders import Fill, Order, OrderRequest
 from core.domain.portfolio import AccountSnapshot, Position
 from core.domain.risk import RiskDecision, RiskState
 from core.features.engine import FeatureEngine
+from core.market_data.sessions import session_at
 from core.market_data.validator import TickValidator, ValidatedTick
 from core.risk.engine import RiskEngine
 from core.risk.manager import RiskManager, RiskStateStore
+from core.risk.state import is_paused
 from tests import factories as make
 
 HOLDING_TIME = timedelta(minutes=10)
@@ -94,8 +96,7 @@ class PaperSystem:
         self.fills += fills
         await self._read_account()
         self.risk.update(self.account, self.positions, () if lose_fills else fills)
-        state = self.risk.state
-        if state is not None and state.kill_switch is not None:
+        if self._must_cancel_entries():
             await self._cancel_entries()
         await self._manage_exit()
 
@@ -160,6 +161,18 @@ class PaperSystem:
         checked = self.validator.check(tick)
         assert isinstance(checked, ValidatedTick)
         self.features.add(checked)
+
+    def _must_cancel_entries(self) -> bool:
+        state, features, now = self.risk.state, self.features.snapshot(), self.tick.timestamp
+        return (
+            state is None
+            or state.kill_switch is not None
+            or state.daily_limit_hit
+            or is_paused(state, now)
+            or features is None
+            or not features.is_usable
+            or now >= session_at(now).end - make.risk_limits().entry_cutoff
+        )
 
     async def _read_account(self) -> None:
         self.account = await self.broker.get_account()

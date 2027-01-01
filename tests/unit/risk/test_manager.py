@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal as D
 from typing import Any
 
@@ -143,7 +143,8 @@ def test_kill_switch_works_even_if_it_cannot_be_saved() -> None:
     store = MemoryStore()
     risk = started(store)
     store.is_broken = True
-    risk.activate_kill_switch("manual", NOW)
+    with pytest.raises(RiskStateError, match="restart would lose it"):
+        risk.activate_kill_switch("manual", NOW)
     assert not enter(risk).approved
     store.is_broken = False
     risk.update(make.account(), (), ())
@@ -176,7 +177,8 @@ def test_first_reason_is_kept() -> None:
 
 def test_kill_switch_before_the_first_start_is_not_forgotten() -> None:
     risk = manager(MemoryStore())
-    risk.activate_kill_switch("early", NOW)
+    with pytest.raises(RiskStateError, match="restart would lose it"):
+        risk.activate_kill_switch("early", NOW)
     assert not enter(risk).approved
     risk.start(make.account(), (), ())
     assert kill_reason(risk) == "early"
@@ -262,8 +264,54 @@ def test_reset_drops_a_lost_trade_but_keeps_limit_and_pause() -> None:
     )
     risk = manager(MemoryStore(paused))
     risk.reset_kill_switch(reason="checked", account=make.account(), positions=())
-    assert risk.state == make.risk_state(daily_limit_hit=True, consecutive_losses=3)
+    assert risk.state == make.risk_state(daily_limit_hit=True, consecutive_losses=4)
     assert enter(risk).reason == "DAILY_LOSS_LIMIT,LOSS_PAUSE"
+
+
+def test_kill_switch_works_with_untidy_input() -> None:
+    for reason, expected in [("", "UNSPECIFIED"), (" news \n", "news")]:
+        risk = started()
+        risk.activate_kill_switch(reason, NOW.replace(tzinfo=None))
+        assert risk.state is not None
+        assert risk.state.kill_switch == make.kill_switch(
+            reason=expected, activated_at=NOW.astimezone(UTC)
+        )
+
+
+SELL_AT_LOSS = make.fill(side=Side.SELL, price=D(1990))
+
+
+@pytest.mark.parametrize(
+    ("account", "fills"),
+    [
+        ({"margin_used": D(50), "margin_available": D(9950)}, (SELL_AT_LOSS,)),  # margin lags
+        ({}, (SELL_AT_LOSS, make.fill(timestamp=NOW + SECOND))),  # a fill too many
+        ({"timestamp": NOW - SECOND}, (SELL_AT_LOSS,)),
+        ({}, ()),  # the exit was never reported
+    ],
+)
+def test_third_loss_in_a_contradictory_update_still_causes_the_pause(
+    account: dict[str, Any], fills: Any
+) -> None:
+    before = make.risk_state(consecutive_losses=2, paused_until=None, open_trade=make.open_trade())
+    risk = manager(MemoryStore(before))
+    risk.update(make.account(**account), (), fills)
+    assert kill_reason(risk) is not None
+    later = NOW + SECOND
+    good = make.account(timestamp=later)
+    risk.update(good, (), ())
+    risk.reset_kill_switch(reason="checked", account=good, positions=())
+    assert enter(risk, later).reason == "LOSS_PAUSE"
+
+
+def test_reset_refuses_an_old_snapshot() -> None:
+    risk = started()
+    risk.activate_kill_switch("manual", NOW)
+    with pytest.raises(ValueError, match="older"):
+        risk.reset_kill_switch(
+            reason="x", account=make.account(timestamp=NOW - SECOND), positions=()
+        )
+    assert kill_reason(risk) == "manual"
 
 
 def test_reset_without_state_is_an_error_and_without_switch_does_nothing() -> None:
