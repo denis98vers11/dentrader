@@ -113,7 +113,7 @@ Required by spec §13 and §19, but missing from the interface in §6.1:
   places the order if the first attempt never arrived.
 - Fetching the instrument specification.
 
-## Paper broker (GOLD-005)
+## Paper broker
 
 Code: [`adapters/brokers/paper`](../adapters/brokers/paper). It implements the broker interface in
 memory and receives the market through `process_tick`.
@@ -122,7 +122,7 @@ memory and receives the market through `process_tick`.
   passed. Buys pay the ask plus slippage, sells get the bid less slippage.
   `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
 - **Stop-loss:** triggers when the price at which the position closes reaches it. It fills on that tick
-  at the market price less `PAPER_STOP_SLIPPAGE`, so a price jump costs more than planned. Once
+  at the market price made worse by `PAPER_STOP_SLIPPAGE`, so a price jump costs more than planned. Once
   triggered it closes everything, even if the price recovers.
 - **Take-profit:** fills at exactly its price, only while the market is there or beyond.
 - **Order of events:** both come before orders and have no latency. If one of them fills, every open
@@ -144,10 +144,16 @@ Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALR
 
 ### Limits
 
-Stop-loss and take-profit are judged only at ticks. Slippage and
-latency are fixed values, cancelling has no latency, and there is no swap, margin call or currency
-conversion. State is lost on restart. Results must not be used to judge a strategy. The reasons
-are in [ADR 0007](ADR/0007-execution-simulation.md).
+Any report based on this broker must name these limits:
+
+- Slippage and latency are fixed, whatever the order size, volatility or news. Their values are
+  placeholders until they are checked against a broker.
+- Stop-loss and take-profit are judged only at ticks, so a move between two ticks is unseen.
+- Cancelling has no latency. There is no swap, margin call or currency conversion.
+- How much of an order fills per tick is a chosen model, not real market depth.
+- State is lost on restart.
+
+The reasons are in [ADR 0007](ADR/0007-execution-simulation.md).
 
 ## Storage interface
 

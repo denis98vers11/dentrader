@@ -13,8 +13,9 @@ import pytest
 
 from adapters.brokers.paper import FillModel, FullFill, LimitedFill
 from adapters.storage.risk_state import RiskStateFile
-from core.domain.enums import Side
+from core.domain.enums import FillReason, Side
 from core.domain.market import MarketTick
+from core.domain.orders import Fill, Order
 from core.market_data.sessions import NEW_YORK, is_market_open
 from tests import factories as make
 from tests.integration.paper_system import MemoryStore, PaperSystem, quote
@@ -57,8 +58,55 @@ async def run(
             side = rng.choice(list(Side))
             decision = await system.assess(side, f"signal-{index}")
             if decision.approved:
-                await system.submit(decision)
+                distance = D(rng.randint(100, 400)) / 100
+                is_buy = side is Side.BUY
+                await system.submit(
+                    decision, tick.ask + distance if is_buy else tick.bid - distance
+                )
     return system
+
+
+def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[str, Order]) -> None:
+    """Follow the position through every tick and check what had to happen, and at which price."""
+    by_time: dict[datetime, list[Fill]] = {}
+    for fill in fills:
+        by_time.setdefault(fill.timestamp, []).append(fill)
+    held, stop, target, is_stopped = D(0), D(0), None, False
+    for tick in ticks:
+        now = by_time.pop(tick.timestamp, [])
+        attached = [fill for fill in now if fill.reason is not FillReason.ORDER]
+        market = tick.bid if held > 0 else tick.ask
+        direction = 1 if held > 0 else -1
+        expected = None
+        if held and (is_stopped or (market - stop) * direction <= 0):
+            expected, is_stopped = FillReason.STOP_LOSS, True
+        elif held and target is not None and (market - target) * direction >= 0:
+            expected = FillReason.TAKE_PROFIT
+        assert [fill.reason for fill in attached] == ([expected] if expected else [])
+        if expected:
+            # Nothing else may happen on that tick, as every open order is cancelled.
+            assert now == attached
+        for fill in now:
+            order = orders[fill.order_id]
+            sign = 1 if fill.side is Side.BUY else -1
+            quoted = tick.ask if fill.side is Side.BUY else tick.bid
+            if fill.reason is FillReason.TAKE_PROFIT:
+                assert fill.price == target
+            else:
+                slippage = "0.20" if fill.reason is FillReason.STOP_LOSS else "0.10"
+                assert fill.price == quoted + sign * D(slippage)
+            assert fill.timestamp >= order.created_at + timedelta(milliseconds=500)
+            assert fill.commission == fill.quantity * D("3.50")
+            if held == 0:
+                assert order.request.stop_loss is not None
+                stop, target = order.request.stop_loss, order.request.take_profit
+                is_stopped = False
+            held += sign * fill.quantity
+        market = tick.bid if held > 0 else tick.ask
+        if held and (market - stop) * (1 if held > 0 else -1) <= 0:
+            is_stopped = True
+    assert by_time == {}
+    assert {fill.reason for fill in fills} == set(FillReason)
 
 
 def trading_day(moment: datetime) -> object:
@@ -70,9 +118,22 @@ def trading_day(moment: datetime) -> object:
 @pytest.mark.parametrize("seed", range(3))
 @pytest.mark.parametrize("fill_model", [FullFill(), LimitedFill(D("0.04"))], ids=["full", "part"])
 async def test_no_approval_ever_breaks_a_rule(seed: int, fill_model: FillModel) -> None:
-    system = await run(market(seed, hours=100), MemoryStore(), fill_model=fill_model)
+    ticks = market(seed, hours=100)
+    system = await run(ticks, MemoryStore(), fill_model=fill_model)
     assert system.risk.state is not None
     assert system.risk.state.kill_switch is None
+    orders = {item: await system.broker.get_order(item) for item in system.order_ids}
+    check_every_fill(ticks, system.fills, orders)
+    cash = sum(
+        (
+            (fill.price if fill.side is Side.SELL else -fill.price) * fill.quantity * 100
+            - fill.commission
+            for fill in system.fills
+        ),
+        D(0),
+    )
+    if not system.positions:
+        assert abs(system.account.balance - 10000 - cash) < D("1e-15")
 
     # Rebuild daily equity and completed trades from the broker's records alone.
     basis: dict[object, D] = {}
