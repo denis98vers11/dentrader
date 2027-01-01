@@ -15,7 +15,7 @@ from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
 from core.domain.portfolio import AccountSnapshot, Position
-from core.domain.risk import RiskDecision, RiskLimits
+from core.domain.risk import KillSwitch, RiskDecision, RiskLimits, RiskState
 from core.domain.signals import StrategyResult, TradingSignal
 from core.market_data.quality import DataQualityLimits
 
@@ -106,7 +106,11 @@ def risk_decision(**overrides: Any) -> RiskDecision:
         "maximum_loss": D("53"),
         "stop_loss": D("1995"),
     }
-    return RiskDecision(**(values | overrides))
+    values |= overrides
+    if "expires_at" not in values:
+        lifetime = timedelta(seconds=5)
+        values["expires_at"] = values["timestamp"] + lifetime if values["approved"] else None
+    return RiskDecision(**values)
 
 
 def risk_limits(**overrides: Any) -> RiskLimits:
@@ -114,8 +118,34 @@ def risk_limits(**overrides: Any) -> RiskLimits:
         "risk_per_trade": D("0.0025"),
         "daily_loss_limit": D("0.01"),
         "maximum_open_positions": 1,
+        "maximum_consecutive_losses": 3,
+        "loss_pause": timedelta(minutes=60),
+        "minimum_stop_distance": D("1.00"),
+        "maximum_lots": D("1.00"),
+        "slippage_allowance": D("0.40"),
+        "commission_per_lot": D("7.00"),
+        "decision_validity": timedelta(seconds=5),
+        "entry_cutoff": timedelta(minutes=15),
     }
     return RiskLimits(**(values | overrides))
+
+
+def kill_switch(**overrides: Any) -> KillSwitch:
+    values: dict[str, Any] = {"activated_at": NOW, "reason": "TEST"}
+    return KillSwitch(**(values | overrides))
+
+
+def risk_state(**overrides: Any) -> RiskState:
+    values: dict[str, Any] = {
+        "account_id": "paper-1",
+        "session_start": NOW - timedelta(hours=14),
+        "starting_equity": D("10000"),
+        "daily_limit_hit": False,
+        "consecutive_losses": 0,
+        "paused_until": NOW + timedelta(minutes=60),
+        "kill_switch": None,
+    }
+    return RiskState(**(values | overrides))
 
 
 def order_request(**overrides: Any) -> OrderRequest:
@@ -198,11 +228,15 @@ def paper_broker(**overrides: Any) -> PaperBroker:
 
 
 def close_request(
-    key: str = "close-1", quantity: Decimal = QUANTITY, side: Side = Side.SELL
+    key: str = "close-1",
+    quantity: Decimal = QUANTITY,
+    side: Side = Side.SELL,
+    timestamp: datetime = NOW,
 ) -> OrderRequest:
     """A reduce-only order, by default the exit for the default buy."""
     decision = risk_decision(
         decision_id=f"decision-{key}",
+        timestamp=timestamp,
         side=side,
         reduce_only=True,
         approved_quantity=quantity,
@@ -211,6 +245,7 @@ def close_request(
     )
     return order_request(
         idempotency_key=key,
+        timestamp=timestamp,
         side=side,
         quantity=quantity,
         stop_loss=None,

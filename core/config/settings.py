@@ -8,7 +8,9 @@ from typing import Literal, Self
 from pydantic import SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from core.domain.instrument import InstrumentSpec
 from core.domain.risk import RiskLimits
+from core.domain.validation import require_positive
 from core.market_data.quality import DataQualityLimits
 
 
@@ -35,6 +37,19 @@ class Settings(BaseSettings):
     risk_per_trade: Decimal
     daily_loss_limit: Decimal
     max_open_positions: int
+    max_consecutive_losses: int
+    loss_pause_minutes: int
+    min_stop_distance: Decimal
+    max_position_lots: Decimal
+    slippage_allowance: Decimal
+    commission_per_lot: Decimal
+    decision_validity_seconds: int
+    entry_cutoff_minutes: int
+    contract_size: Decimal
+    tick_size: Decimal
+    min_lot: Decimal
+    lot_step: Decimal
+    margin_rate: Decimal
     stale_after_seconds: int
     unexpected_gap_seconds: int
     max_spread: Decimal
@@ -58,6 +73,11 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_limits(self) -> Self:
         _ = self.risk_limits, self.data_quality_limits
+        if not self.instrument.is_valid_quantity(self.max_position_lots):
+            raise ValueError("MAX_POSITION_LOTS must be at least MIN_LOT and fit LOT_STEP")
+        require_positive("MARGIN_RATE", self.margin_rate)
+        if self.margin_rate > 1:
+            raise ValueError("MARGIN_RATE must be at most 1; use a fraction, not a percent")
         return self
 
     @property
@@ -66,6 +86,26 @@ class Settings(BaseSettings):
             risk_per_trade=self.risk_per_trade,
             daily_loss_limit=self.daily_loss_limit,
             maximum_open_positions=self.max_open_positions,
+            maximum_consecutive_losses=self.max_consecutive_losses,
+            loss_pause=timedelta(minutes=self.loss_pause_minutes),
+            minimum_stop_distance=self.min_stop_distance,
+            maximum_lots=self.max_position_lots,
+            slippage_allowance=self.slippage_allowance,
+            commission_per_lot=self.commission_per_lot,
+            decision_validity=timedelta(seconds=self.decision_validity_seconds),
+            entry_cutoff=timedelta(minutes=self.entry_cutoff_minutes),
+        )
+
+    @property
+    def instrument(self) -> InstrumentSpec:
+        """Values to be checked against the broker's specification before any real use."""
+        return InstrumentSpec(
+            symbol=self.symbol,
+            quote_currency="USD",
+            contract_size=self.contract_size,
+            tick_size=self.tick_size,
+            minimum_lot=self.min_lot,
+            lot_step=self.lot_step,
         )
 
     @property

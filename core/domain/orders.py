@@ -81,6 +81,8 @@ class OrderRequest:
             raise DomainValidationError("stop_loss must match the risk decision")
         if self.timestamp < decision.timestamp:
             raise DomainValidationError("order must not predate its risk decision")
+        if decision.expires_at is None or self.timestamp > decision.expires_at:
+            raise DomainValidationError(f"risk decision {decision.decision_id} has expired")
 
     @property
     def reduce_only(self) -> bool:

@@ -59,6 +59,14 @@ def test_request_must_match_its_risk_approval(bad: dict[str, Any], message: str)
         make.order_request(**bad)
 
 
+def test_approval_is_valid_up_to_and_including_its_expiry() -> None:
+    expiry = make.risk_decision().expires_at
+    assert expiry is not None
+    assert make.order_request(timestamp=expiry).timestamp == expiry
+    with pytest.raises(DomainValidationError, match="has expired"):
+        make.order_request(timestamp=expiry + timedelta(microseconds=1))
+
+
 def test_rejected_risk_decision_cannot_become_an_order() -> None:
     rejection = make.risk_decision(approved=False, approved_quantity=D(0), maximum_loss=D(0))
     with pytest.raises(DomainValidationError, match="is a rejection"):

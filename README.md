@@ -74,6 +74,18 @@ missing. `.env` is ignored by Git; never commit credentials.
 | `RISK_PER_TRADE` | Yes | Fraction of equity, up to `0.05` (`0.0025` is 0.25%) |
 | `DAILY_LOSS_LIMIT` | Yes | Fraction of equity, up to `0.20`, not below `RISK_PER_TRADE` |
 | `MAX_OPEN_POSITIONS` | Yes | `1` |
+| `MAX_CONSECUTIVE_LOSSES` | Yes | `1` to `20` |
+| `LOSS_PAUSE_MINUTES` | Yes | Whole minutes, up to `1440` |
+| `MIN_STOP_DISTANCE` | Yes | Price units (USD per ounce) |
+| `MAX_POSITION_LOTS` | Yes | Lots; at least `MIN_LOT` and a multiple of `LOT_STEP` |
+| `SLIPPAGE_ALLOWANCE` | Yes | Price units, for entry and exit together |
+| `COMMISSION_PER_LOT` | Yes | USD per lot for entry and exit together; may be `0` |
+| `DECISION_VALIDITY_SECONDS` | Yes | Whole seconds, up to `60` |
+| `ENTRY_CUTOFF_MINUTES` | Yes | Whole minutes without new trades before a closure, up to `240` |
+| `CONTRACT_SIZE` | Yes | Ounces per lot |
+| `TICK_SIZE` | Yes | Smallest price step |
+| `MIN_LOT`, `LOT_STEP` | Yes | Lots; the minimum must be a multiple of the step |
+| `MARGIN_RATE` | Yes | Fraction of the position value, up to `1` (`0.05` is 5%) |
 | `STALE_AFTER_SECONDS` | Yes | Whole seconds, not above `UNEXPECTED_GAP_SECONDS` |
 | `UNEXPECTED_GAP_SECONDS` | Yes | Whole seconds, up to `3600` |
 | `MAX_SPREAD` | Yes | Price units (USD per ounce) |

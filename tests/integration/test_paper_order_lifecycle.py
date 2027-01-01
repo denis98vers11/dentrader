@@ -105,6 +105,7 @@ class System:
             approved_quantity=quantity,
             maximum_loss=quantity * loss_per_lot,
             stop_loss=signal.stop_loss,
+            expires_at=tick.timestamp + self.settings.risk_limits.decision_validity,
         )
 
     def exit(self, position: Position, tick: MarketTick) -> OrderRequest:
@@ -121,6 +122,7 @@ class System:
                 approved_quantity=position.quantity,
                 maximum_loss=D(0),
                 stop_loss=None,
+                expires_at=tick.timestamp + self.settings.risk_limits.decision_validity,
                 reduce_only=True,
             )
         )
@@ -204,6 +206,7 @@ async def test_rejected_trade_never_reaches_the_broker(settings: Settings) -> No
         approved_quantity=D(0),
         maximum_loss=D(0),
         stop_loss=None,
+        expires_at=None,
     )
     with pytest.raises(DomainValidationError):
         request_for(rejection)

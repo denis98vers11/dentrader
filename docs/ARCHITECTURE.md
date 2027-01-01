@@ -15,6 +15,7 @@ Imports may only point to the right. `uv run lint-imports` enforces:
 2. `core.domain` imports no other project module.
 3. Features, regimes, strategies and the Decision Engine cannot reach `core.execution`,
    directly or through another module. There is no strategy-to-broker path.
+4. The same modules cannot reach `core.risk`, and `core.risk` cannot reach `core.execution`.
 
 ## Order path
 
@@ -39,7 +40,7 @@ from the store gives identical results.
 |---|---|
 | Domain models, configuration, broker interface | Implemented |
 | Paper broker | Skeleton; see [its limits](API_CONTRACTS.md#paper-broker-gold-005) |
-| Risk Engine | Not implemented; **no sprint in the spec owns the first version** |
+| Risk Engine | Contracts and settings only (GOLD-018a); see [RISK_POLICY.md](RISK_POLICY.md) |
 | Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
 | Strategies, backtesting, regime, API, worker | Later sprints |
 | Live trading | Not supported |
