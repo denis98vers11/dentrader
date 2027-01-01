@@ -37,6 +37,14 @@ class OrderStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
+class FillReason(str, Enum):
+    """Why an execution happened. Every reason except ORDER is an exit attached to the position."""
+
+    ORDER = "ORDER"
+    STOP_LOSS = "STOP_LOSS"
+    TAKE_PROFIT = "TAKE_PROFIT"
+
+
 class FeedStatus(str, Enum):
     """Health of the market data behind a decision. Only OK permits a new trade."""
 
