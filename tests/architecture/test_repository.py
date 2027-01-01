@@ -1,0 +1,36 @@
+"""Structural guarantees that hold regardless of which features exist."""
+
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_only_the_paper_broker_adapter_exists() -> None:
+    brokers = ROOT / "adapters" / "brokers"
+    packages = {p.name for p in brokers.iterdir() if p.is_dir() and p.name != "__pycache__"}
+    modules = {p.name for p in brokers.glob("*.py")}
+
+    assert packages == {"paper"}
+    assert modules <= {"__init__.py", "base.py"}
+
+
+def test_env_example_is_paper_only_and_contains_no_connection_secrets() -> None:
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    values = dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+    assert values["EXECUTION_MODE"] == "paper"
+    assert values["ENABLE_LIVE_TRADING"] == "false"
+    assert values["BROKER_PROVIDER"] == "none"
+    assert values["DATABASE_URL"] == ""
+    assert values["REDIS_URL"] == ""
+
+
+def test_env_files_with_real_values_are_ignored_by_git() -> None:
+    def is_ignored(name: str) -> bool:
+        result = subprocess.run(["git", "check-ignore", "-q", name], cwd=ROOT, check=False)
+        return result.returncode == 0
+
+    assert is_ignored(".env")
+    assert is_ignored(".env.production")
+    assert not is_ignored(".env.example")
