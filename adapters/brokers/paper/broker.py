@@ -13,7 +13,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from adapters.brokers.paper.fill_model import FillModel, FullFill
-from core.domain.enums import OrderStatus, Side
+from core.domain.enums import FillReason, OrderStatus, Side
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
@@ -264,6 +264,7 @@ class PaperBroker:
             price=price,
             commission=ZERO,
             timestamp=tick.timestamp,
+            reason=FillReason.ORDER,
         )
         self._fills.append(fill)
         return fill

@@ -8,6 +8,7 @@ from typing import Literal, Self
 from pydantic import SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from core.domain.costs import ExecutionCosts
 from core.domain.instrument import InstrumentSpec
 from core.domain.risk import RiskLimits
 from core.domain.validation import require_positive
@@ -50,6 +51,9 @@ class Settings(BaseSettings):
     min_lot: Decimal
     lot_step: Decimal
     margin_rate: Decimal
+    paper_market_slippage: Decimal
+    paper_stop_slippage: Decimal
+    paper_latency_ms: int
     stale_after_seconds: int
     unexpected_gap_seconds: int
     max_spread: Decimal
@@ -72,12 +76,20 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_limits(self) -> Self:
-        _ = self.risk_limits, self.data_quality_limits
+        _ = self.risk_limits, self.data_quality_limits, self.execution_costs
         if not self.instrument.is_valid_quantity(self.max_position_lots):
             raise ValueError("MAX_POSITION_LOTS must be at least MIN_LOT and fit LOT_STEP")
         require_positive("MARGIN_RATE", self.margin_rate)
         if self.margin_rate > 1:
             raise ValueError("MARGIN_RATE must be at most 1; use a fraction, not a percent")
+        for name in ("paper_market_slippage", "paper_stop_slippage"):
+            if getattr(self, name) % self.tick_size != 0:
+                raise ValueError(f"{name.upper()} must be a multiple of TICK_SIZE")
+        if self.execution_costs.largest_round_trip_slippage > self.slippage_allowance:
+            raise ValueError(
+                "SLIPPAGE_ALLOWANCE must cover PAPER_MARKET_SLIPPAGE at entry and the larger "
+                "PAPER_ slippage at exit"
+            )
         return self
 
     @property
@@ -106,6 +118,16 @@ class Settings(BaseSettings):
             tick_size=self.tick_size,
             minimum_lot=self.min_lot,
             lot_step=self.lot_step,
+        )
+
+    @property
+    def execution_costs(self) -> ExecutionCosts:
+        """What the paper broker simulates. Placeholders, like the instrument values."""
+        return ExecutionCosts(
+            market_slippage=self.paper_market_slippage,
+            stop_slippage=self.paper_stop_slippage,
+            commission_per_lot=self.commission_per_lot,
+            latency=timedelta(milliseconds=self.paper_latency_ms),
         )
 
     @property

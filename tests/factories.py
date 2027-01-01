@@ -9,7 +9,16 @@ from typing import Any
 
 from adapters.brokers.paper import PaperBroker
 from core.domain.bars import Bar, SpreadStats
-from core.domain.enums import FeedStatus, OrderStatus, OrderType, Side, SignalAction, Timeframe
+from core.domain.costs import ExecutionCosts
+from core.domain.enums import (
+    FeedStatus,
+    FillReason,
+    OrderStatus,
+    OrderType,
+    Side,
+    SignalAction,
+    Timeframe,
+)
 from core.domain.features import MarketFeatures, TimeframeFeatures
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
@@ -130,6 +139,16 @@ def risk_limits(**overrides: Any) -> RiskLimits:
     return RiskLimits(**(values | overrides))
 
 
+def execution_costs(**overrides: Any) -> ExecutionCosts:
+    values: dict[str, Any] = {
+        "market_slippage": D("0.10"),
+        "stop_slippage": D("0.20"),
+        "commission_per_lot": D("7.00"),
+        "latency": timedelta(milliseconds=500),
+    }
+    return ExecutionCosts(**(values | overrides))
+
+
 def kill_switch(**overrides: Any) -> KillSwitch:
     values: dict[str, Any] = {"activated_at": NOW, "reason": "TEST"}
     return KillSwitch(**(values | overrides))
@@ -214,6 +233,7 @@ def fill(**overrides: Any) -> Fill:
         "price": D("2000.30"),
         "commission": D("0"),
         "timestamp": NOW,
+        "reason": FillReason.ORDER,
     }
     return Fill(**(values | overrides))
 

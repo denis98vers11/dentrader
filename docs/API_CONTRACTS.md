@@ -29,7 +29,8 @@ Rules for every model:
 | `KillSwitch` | When and why it was activated |
 | `OrderRequest` | Must match an approved, unexpired `RiskDecision`; carries the idempotency key |
 | `Order` | Status and fill quantity always agree; changes only through `transition_to` |
-| `Fill` | One execution; commission is a non-negative cost |
+| `Fill` | One execution and its reason; commission is a non-negative cost |
+| `ExecutionCosts` | Slippage, commission and latency for the simulation |
 | `Position` | One open net position; flat means no object |
 | `AccountSnapshot` | Broker-reported values in the account currency |
 
@@ -130,6 +131,9 @@ Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALR
 `EXCEEDS_POSITION`.
 
 ### Limits
+
+The settings and contracts for a more realistic simulation exist (GOLD-019a,
+[ADR 0007](ADR/0007-execution-simulation.md)), but the broker does not apply them yet.
 
 **Stop-loss and take-profit are stored but not executed.** There is also no slippage, commission,
 swap, margin call, latency model or currency conversion, and state is lost on restart. Results

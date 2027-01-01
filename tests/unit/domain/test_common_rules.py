@@ -21,6 +21,7 @@ ALL_MODELS: list[Factory] = [
     make.strategy_result,
     make.risk_decision,
     make.risk_limits,
+    make.execution_costs,
     make.kill_switch,
     make.risk_state,
     make.open_trade,

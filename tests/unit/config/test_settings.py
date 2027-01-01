@@ -30,6 +30,9 @@ REQUIRED = {
     "MIN_LOT": "0.01",
     "LOT_STEP": "0.01",
     "MARGIN_RATE": "0.05",
+    "PAPER_MARKET_SLIPPAGE": "0.10",
+    "PAPER_STOP_SLIPPAGE": "0.20",
+    "PAPER_LATENCY_MS": "500",
     "STALE_AFTER_SECONDS": "5",
     "UNEXPECTED_GAP_SECONDS": "300",
     "MAX_SPREAD": "1.00",
@@ -131,6 +134,15 @@ def test_unsupported_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, val
         ("LOT_STEP", "NaN"),
         ("MARGIN_RATE", "0"),
         ("MARGIN_RATE", "5"),  # a percentage by mistake
+        ("PAPER_MARKET_SLIPPAGE", "-0.01"),
+        ("PAPER_MARKET_SLIPPAGE", "0.105"),  # not a multiple of the tick size
+        ("PAPER_MARKET_SLIPPAGE", "0.21"),  # 0.42 for entry and exit at market
+        ("PAPER_STOP_SLIPPAGE", "0.31"),  # 0.41 together with the entry
+        ("PAPER_STOP_SLIPPAGE", "0.205"),
+        ("PAPER_STOP_SLIPPAGE", "NaN"),
+        ("PAPER_LATENCY_MS", "-1"),
+        ("PAPER_LATENCY_MS", "10001"),
+        ("PAPER_LATENCY_MS", "0.5"),  # seconds by mistake
     ],
 )
 def test_invalid_risk_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
@@ -173,6 +185,15 @@ def test_risk_settings_become_limits_and_instrument() -> None:
     assert settings.risk_limits == make.risk_limits()
     assert settings.instrument == make.instrument()
     assert settings.margin_rate == Decimal("0.05")
+
+
+def test_simulation_settings_become_execution_costs() -> None:
+    assert load_settings().execution_costs == make.execution_costs()
+
+
+def test_simulated_slippage_may_use_the_whole_allowance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PAPER_STOP_SLIPPAGE", "0.30")
+    assert load_settings().execution_costs.largest_round_trip_slippage == Decimal("0.40")
 
 
 def test_sanity_ceilings_are_inclusive(monkeypatch: pytest.MonkeyPatch) -> None:

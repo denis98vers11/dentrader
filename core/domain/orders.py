@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
 
-from core.domain.enums import OrderStatus, OrderType, Side
+from core.domain.enums import FillReason, OrderStatus, OrderType, Side
 from core.domain.errors import DomainValidationError, InvalidOrderTransitionError
 from core.domain.risk import RiskDecision
 from core.domain.signals import require_exit_levels
@@ -188,7 +188,10 @@ class Order:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Fill:
-    """One execution. An order may have several. commission is a cost, so never negative."""
+    """One execution. An order may have several. commission is a cost, so never negative.
+
+    For a stop-loss or take-profit, order_id is the entry order that it was attached to.
+    """
 
     fill_id: str
     order_id: str
@@ -198,11 +201,13 @@ class Fill:
     price: Decimal
     commission: Decimal
     timestamp: datetime
+    reason: FillReason
 
     def __post_init__(self) -> None:
         for name in ("fill_id", "order_id", "symbol"):
             require_text(name, getattr(self, name))
         require_enum("side", self.side, Side)
+        require_enum("reason", self.reason, FillReason)
         require_positive("quantity", self.quantity)
         require_positive("price", self.price)
         require_non_negative("commission", self.commission)

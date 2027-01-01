@@ -86,6 +86,9 @@ missing. `.env` is ignored by Git; never commit credentials.
 | `TICK_SIZE` | Yes | Smallest price step |
 | `MIN_LOT`, `LOT_STEP` | Yes | Lots; the minimum must be a multiple of the step |
 | `MARGIN_RATE` | Yes | Fraction of the position value, up to `1` (`0.05` is 5%) |
+| `PAPER_MARKET_SLIPPAGE` | Yes | Price units per market order; a multiple of `TICK_SIZE`, may be `0` |
+| `PAPER_STOP_SLIPPAGE` | Yes | Price units per stop-loss, as above. Together with the market slippage at most `SLIPPAGE_ALLOWANCE` |
+| `PAPER_LATENCY_MS` | Yes | Whole milliseconds before an order can fill, up to `10000` |
 | `STALE_AFTER_SECONDS` | Yes | Whole seconds, not above `UNEXPECTED_GAP_SECONDS` |
 | `UNEXPECTED_GAP_SECONDS` | Yes | Whole seconds, up to `3600` |
 | `MAX_SPREAD` | Yes | Price units (USD per ounce) |
