@@ -131,9 +131,9 @@ class PaperSystem:
         self.entries.append(Assessment(decision, self.account, exposed))
         return decision
 
-    async def submit(self, decision: RiskDecision) -> Order:
+    async def submit(self, decision: RiskDecision, take_profit: D | None = None) -> Order:
         """The signal ID is the idempotency key, so one signal can never become two orders."""
-        order = await self.broker.submit_order(request_for(decision))
+        order = await self.broker.submit_order(request_for(decision, take_profit))
         if order.order_id not in self.order_ids:
             self.order_ids.append(order.order_id)
         return order
@@ -197,7 +197,7 @@ class PaperSystem:
                 assert error.order.rejection_reason == "STOP_ALREADY_TRIGGERED"
 
 
-def request_for(decision: RiskDecision) -> OrderRequest:
+def request_for(decision: RiskDecision, take_profit: D | None = None) -> OrderRequest:
     return OrderRequest(
         idempotency_key=decision.signal_id,
         timestamp=decision.timestamp,
@@ -206,7 +206,7 @@ def request_for(decision: RiskDecision) -> OrderRequest:
         quantity=decision.approved_quantity,
         order_type=OrderType.MARKET,
         stop_loss=decision.stop_loss,
-        take_profit=None,
+        take_profit=take_profit,
         risk_decision=decision,
     )
 

@@ -53,7 +53,12 @@ lots         = equity x risk per trade / loss per lot, rounded down to the lot s
   now, which is the bid for a buy and the ask for a sell.
 - **Currency:** the account must use the instrument's quote currency. Conversion is not supported.
 
-The planned loss is not a guarantee: if the price jumps past the stop, the real loss can be larger.
+**The planned loss is not a guarantee.** The real loss can be larger if:
+
+- the price jumps past the stop, or
+- the price moves away or the spread widens between the decision and the entry fill. The stop keeps its
+  place, so each 0.10 of such a move adds 10 USD per lot. Nothing limits this move yet: a maximum
+  entry deviation must be decided for the execution engine.
 
 The slippage, commission, stop distance, maximum size and instrument values in `.env.example` are
 placeholders. **Check them against the broker's specification.**

@@ -10,8 +10,12 @@ from core.risk.sizing import PositionSize, size_position
 from tests import factories as make
 
 
+@pytest.mark.parametrize("drift", [D(0), D("0.50")])
 @pytest.mark.parametrize("side", list(Side))
-async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(side: Side) -> None:
+async def test_stopped_trade_loses_the_plan_plus_the_move_before_the_entry(
+    side: Side, drift: D
+) -> None:
+    """With all slippage used. The drift is a known limit: the plan cannot foresee it."""
     limits = make.risk_limits()
     half = limits.slippage_allowance / 2
     costs = make.execution_costs(market_slippage=half, stop_slippage=half)
@@ -51,11 +55,12 @@ async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(si
             risk_decision=decision,
         )
     )
-    move(1, D("2000.00"))  # entry fills 0.20 worse
-    assert (await broker.get_account()).margin_used <= plan.margin
+    move(1, D(2000) + (drift if side is Side.BUY else -drift))  # entry fills 0.20 worse
+    if not drift:
+        assert (await broker.get_account()).margin_used <= plan.margin
 
     move(2, stop if side is Side.BUY else stop - D("0.30"))  # the stop fills 0.20 beyond its price
 
     loss = D("10000") - (await broker.get_account()).balance
-    assert loss == plan.maximum_loss
+    assert loss == plan.maximum_loss + drift * plan.quantity * 100
     assert plan.maximum_loss <= D("10000") * limits.risk_per_trade

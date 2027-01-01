@@ -39,7 +39,7 @@ from the store gives identical results.
 | Area | State |
 |---|---|
 | Domain models, configuration, broker interface | Implemented |
-| Paper broker | Skeleton; see [its limits](API_CONTRACTS.md#paper-broker-gold-005) |
+| Paper broker | Implemented with costs, latency, stop-loss and take-profit (GOLD-019); see [its limits](API_CONTRACTS.md#paper-broker) |
 | Risk Engine | Implemented, not yet connected to strategies or execution (GOLD-018e); see [RISK_POLICY.md](RISK_POLICY.md) |
 | Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
 | Strategies, backtesting, regime, API, worker | Later sprints |

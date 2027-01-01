@@ -19,7 +19,7 @@ class PositionSize:
     """maximum_loss and margin are in the account currency, for the whole quantity.
 
     maximum_loss includes the spread, the slippage allowance and commission. A price that jumps
-    past the stop can still cost more.
+    past the stop, or moves away before the entry fills, can still cost more.
     """
 
     quantity: Decimal

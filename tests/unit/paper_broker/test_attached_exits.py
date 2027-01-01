@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from adapters.brokers.paper import LimitedFill, PaperBroker
+from adapters.brokers.paper import FullFill, LimitedFill, PaperBroker
 from core.domain.enums import FillReason, OrderStatus, Side
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
@@ -103,10 +103,37 @@ async def test_triggered_stop_closes_everything_even_if_the_price_recovers() -> 
     third = broker.process_tick(tick_at(4, "2000.00"))
     assert summary(first + second + third) == [
         (FillReason.STOP_LOSS, D("0.04"), D("1994.80")),
-        (FillReason.STOP_LOSS, D("0.04"), D("2011.80")),
+        (FillReason.STOP_LOSS, D("0.04"), D(2010)),  # no better than the target
         (FillReason.STOP_LOSS, D("0.02"), D("1999.80")),
     ]
     assert await broker.get_positions() == ()
+
+
+async def test_late_stop_of_a_sell_is_no_better_than_its_target() -> None:
+    broker, _ = await holding(Side.SELL)
+    broker._fill_model = LimitedFill(D("0.04"))
+    broker.process_tick(tick_at(2, "2004.70"))
+    (late,) = broker.process_tick(tick_at(3, "1980.00"))
+    assert (late.reason, late.price) == (FillReason.STOP_LOSS, D(1990))
+
+
+class NoLiquidity:
+    def quantity(self, remaining: D, tick: MarketTick) -> D:
+        return D(0)
+
+
+async def test_exits_without_liquidity_wait() -> None:
+    broker, _ = await holding()
+    pending = await broker.submit_order(leave(1))
+    broker._fill_model = NoLiquidity()
+    assert broker.process_tick(tick_at(2, "2010.00")) == ()  # the target did not fill
+    assert not (await broker.get_order(pending.order_id)).is_terminal
+    assert broker.process_tick(tick_at(3, "1995.00")) == ()  # the stop triggered
+    assert (await broker.get_order(pending.order_id)).status is OrderStatus.CANCELLED
+    broker._fill_model = FullFill()
+    assert summary(broker.process_tick(tick_at(4, "1996.00"))) == [
+        (FillReason.STOP_LOSS, D("0.10"), D("1995.80"))
+    ]
 
 
 async def test_partly_filled_target_waits_and_the_stop_still_protects_the_rest() -> None:
