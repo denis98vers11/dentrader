@@ -118,12 +118,15 @@ Required by spec §13 and §19, but missing from the interface in §6.1:
 Code: [`adapters/brokers/paper`](../adapters/brokers/paper). It implements the broker interface in
 memory and receives the market through `process_tick`.
 
-- **Fills:** an order fills only on a tick later than itself. Buys pay the ask, sells get the bid.
+- **Fills:** an order fills only on a tick later than itself, and not before `PAPER_LATENCY_MS` has
+  passed. Buys pay the ask plus slippage, sells get the bid less slippage.
   `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
 - **Positions:** one at a time. A second entry is refused while a position or entry is open.
 - **Exits:** pending exits reserve their quantity, so together they cannot exceed the position.
   Cancel a partly filled entry before closing it, or its remainder can open the position again.
-- **Account:** balance changes when a position closes; equity also includes the open result.
+- **Account:** half of the commission is taken from the balance at each entry and exit, in proportion
+  to the filled lots. The result is added when a position closes. Equity also includes the open
+  result at the current bid or ask, without the costs of the later exit.
 - **Determinism:** time comes from ticks and requests, and IDs are sequential.
 
 Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALREADY_OPEN`,
@@ -132,12 +135,10 @@ Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALR
 
 ### Limits
 
-The settings and contracts for a more realistic simulation exist (GOLD-019a,
-[ADR 0007](ADR/0007-execution-simulation.md)), but the broker does not apply them yet.
-
-**Stop-loss and take-profit are stored but not executed.** There is also no slippage, commission,
-swap, margin call, latency model or currency conversion, and state is lost on restart. Results
-must not be used to judge a strategy.
+**Stop-loss and take-profit are stored but not executed.** Slippage and
+latency are fixed values, cancelling has no latency, and there is no swap, margin call or currency
+conversion. State is lost on restart. Results must not be used to judge a strategy. The reasons
+are in [ADR 0007](ADR/0007-execution-simulation.md).
 
 ## Storage interface
 

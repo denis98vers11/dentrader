@@ -44,7 +44,9 @@ async def run(
     fill_model: FillModel | None = None,
     restart_every: int | None = None,
 ) -> PaperSystem:
-    broker = make.paper_broker(started_at=START, fill_model=fill_model or FullFill())
+    broker = make.paper_broker(
+        started_at=START, fill_model=fill_model or FullFill(), costs=make.execution_costs()
+    )
     system, rng = PaperSystem(broker, store), random.Random(1)
     await system.start(ticks[0])
     for index, tick in enumerate(ticks[1:], start=1):
@@ -91,7 +93,7 @@ async def test_no_approval_ever_breaks_a_rule(seed: int, fill_model: FillModel) 
         if pauses and losses >= 3 and fill.timestamp >= pauses[-1] + timedelta(hours=1):
             losses = 0
         sign = 1 if fill.side is Side.SELL else -1
-        cash += sign * fill.price * fill.quantity * 100
+        cash += sign * fill.price * fill.quantity * 100 - fill.commission
         lots += sign * fill.quantity
         if lots == 0:
             losses = losses + 1 if cash < 0 else (0 if cash > 0 else losses)

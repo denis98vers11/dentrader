@@ -13,11 +13,12 @@ from tests import factories as make
 @pytest.mark.parametrize("side", list(Side))
 async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(side: Side) -> None:
     limits = make.risk_limits()
-    broker = make.paper_broker(starting_balance=D("10000"))
+    half = limits.slippage_allowance / 2
+    costs = make.execution_costs(market_slippage=half, commission_per_lot=limits.commission_per_lot)
+    broker = make.paper_broker(starting_balance=D("10000"), costs=costs)
     await broker.connect()
     quote = make.tick(tick_id="1", timestamp=make.NOW, bid=D("2000.00"), ask=D("2000.30"))
     broker.process_tick(quote)
-    sign = 1 if side is Side.BUY else -1
     stop = D("1998.00") if side is Side.BUY else D("2002.30")
     plan = size_position(
         side=side,
@@ -50,18 +51,15 @@ async def test_stopped_trade_loses_exactly_the_plan_when_all_slippage_is_used(si
             risk_decision=decision,
         )
     )
-    half = sign * limits.slippage_allowance / 2
-    move(1, D("2000.00") + half)  # entry fills 0.20 worse
+    move(1, D("2000.00"))  # entry fills 0.20 worse
     assert (await broker.get_account()).margin_used <= plan.margin
 
     close = make.close_request(
         quantity=plan.quantity, side=side.opposite, timestamp=make.NOW + timedelta(seconds=2)
     )
     await broker.submit_order(close)
-    exit_bid = (stop if side is Side.BUY else stop - D("0.30")) - half
-    move(3, exit_bid)  # exit fills 0.20 beyond the stop
+    move(3, stop if side is Side.BUY else stop - D("0.30"))  # exit fills 0.20 beyond the stop
 
     loss = D("10000") - (await broker.get_account()).balance
-    commission = plan.quantity * limits.commission_per_lot  # not simulated until GOLD-019
-    assert loss + commission == plan.maximum_loss
+    assert loss == plan.maximum_loss
     assert plan.maximum_loss <= D("10000") * limits.risk_per_trade
