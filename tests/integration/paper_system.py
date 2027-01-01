@@ -2,7 +2,7 @@
 
 This is test code, not the later execution engine. It fulfils the duties listed in
 docs/RISK_POLICY.md: one order per signal, and cancelling entries that are no longer allowed. It
-also closes positions at their stop, which the paper broker does not do yet.
+also closes positions that were held for too long.
 """
 
 from dataclasses import dataclass, field
@@ -15,6 +15,7 @@ from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
 from core.domain.portfolio import AccountSnapshot, Position
 from core.domain.risk import RiskDecision, RiskState
+from core.execution.errors import OrderRejectedError
 from core.features.engine import FeatureEngine
 from core.market_data.sessions import session_at
 from core.market_data.validator import TickValidator, ValidatedTick
@@ -188,13 +189,12 @@ class PaperSystem:
         if not self.positions or any(o.request.reduce_only for o in await self.open_orders()):
             return
         (position,) = self.positions
-        assert position.stop_loss is not None
-        is_buy = position.side is Side.BUY
-        is_stopped = (
-            self.tick.bid <= position.stop_loss if is_buy else self.tick.ask >= position.stop_loss
-        )
-        if is_stopped or self.tick.timestamp - position.opened_at >= HOLDING_TIME:
-            await self.leave("stop" if is_stopped else "time")
+        if self.tick.timestamp - position.opened_at >= HOLDING_TIME:
+            try:
+                await self.leave("time")
+            except OrderRejectedError as error:
+                # Its stop is already closing it, a part at a time.
+                assert error.order.rejection_reason == "STOP_ALREADY_TRIGGERED"
 
 
 def request_for(decision: RiskDecision) -> OrderRequest:

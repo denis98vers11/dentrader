@@ -121,6 +121,15 @@ memory and receives the market through `process_tick`.
 - **Fills:** an order fills only on a tick later than itself, and not before `PAPER_LATENCY_MS` has
   passed. Buys pay the ask plus slippage, sells get the bid less slippage.
   `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
+- **Stop-loss:** triggers when the price at which the position closes reaches it. It fills on that tick
+  at the market price less `PAPER_STOP_SLIPPAGE`, so a price jump costs more than planned. Once
+  triggered it closes everything, even if the price recovers.
+- **Take-profit:** fills at exactly its price, only while the market is there or beyond.
+- **Order of events:** both come before orders and have no latency. If one of them fills, every open
+  order is cancelled, including a pending exit: check the position before sending a new one. A
+  position that opens beyond its stop is closed on the next tick.
+- **Their fills** name the reason and carry the ID of the entry order. They do not change that order's
+  filled quantity, so add up only fills with the reason `ORDER` for an order.
 - **Positions:** one at a time. A second entry is refused while a position or entry is open.
 - **Exits:** pending exits reserve their quantity, so together they cannot exceed the position.
   Cancel a partly filled entry before closing it, or its remainder can open the position again.
@@ -131,11 +140,11 @@ memory and receives the market through `process_tick`.
 
 Refusal reasons: `UNKNOWN_SYMBOL`, `NO_QUOTE`, `INVALID_QUANTITY`, `POSITION_ALREADY_OPEN`,
 `ENTRY_ALREADY_PENDING`, `INVALID_EXIT_LEVELS`, `INSUFFICIENT_MARGIN`, `NO_POSITION_TO_REDUCE`,
-`EXCEEDS_POSITION`.
+`EXCEEDS_POSITION`, `STOP_ALREADY_TRIGGERED`.
 
 ### Limits
 
-**Stop-loss and take-profit are stored but not executed.** Slippage and
+Stop-loss and take-profit are judged only at ticks. Slippage and
 latency are fixed values, cancelling has no latency, and there is no swap, margin call or currency
 conversion. State is lost on restart. Results must not be used to judge a strategy. The reasons
 are in [ADR 0007](ADR/0007-execution-simulation.md).

@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from adapters.brokers.paper import LimitedFill, PaperBroker
-from core.domain.enums import OrderStatus, Side
+from core.domain.enums import FillReason, OrderStatus, Side
 from core.domain.errors import DomainValidationError
 from core.domain.market import MarketTick
 from core.domain.orders import Order, OrderRequest
@@ -122,7 +122,7 @@ async def test_market_moves_while_the_client_is_disconnected() -> None:
 @pytest.mark.parametrize("quantity", [D("-0.01"), D("0.11"), D("0.005")])
 async def test_invalid_fill_model_output_changes_nothing(quantity: D) -> None:
     class Broken:
-        def quantity(self, order: Order, tick: MarketTick) -> D:
+        def quantity(self, remaining: D, tick: MarketTick) -> D:
             return quantity
 
     broker = await started(fill_model=Broken())
@@ -190,23 +190,13 @@ async def test_round_trip_account_values(
 
 async def test_partial_close_realises_only_the_closed_part() -> None:
     broker = await started()
-    await broker.submit_order(make.order_request())
+    await broker.submit_order(make.order_request(take_profit=None))
     broker.process_tick(tick_at(1))
     await broker.submit_order(make.close_request(quantity=D("0.04")))
     broker.process_tick(tick_at(2, "2010.30", "2010.60"))
     account = await broker.get_account()
     assert account.balance == D("10040")  # 10.00 x 0.04 lots x 100
     assert account.equity == D("10100")
-
-
-async def test_stop_loss_is_stored_but_not_yet_executed() -> None:
-    """Records a known limit. Replace this test when stop execution is built."""
-    broker = await started()
-    await broker.submit_order(make.order_request())
-    broker.process_tick(tick_at(1))
-    assert broker.process_tick(tick_at(2, "1900.00", "1900.30")) == ()
-    (position,) = await broker.get_positions()
-    assert position.stop_loss == D("1995")
 
 
 # Refusals
@@ -297,7 +287,7 @@ def test_limited_fill_needs_a_positive_limit() -> None:
 async def random_session(seed: int) -> PaperBroker:
     """Random orders, cancels and ticks, checking the books after every step."""
     rng = random.Random(seed)
-    broker = await started(fill_model=LimitedFill(D("0.03")))
+    broker = await started(fill_model=LimitedFill(D("0.03")), costs=make.execution_costs())
     orders: list[Order] = []
     for step in range(1, 200):
         action = rng.choice(["entry", "exit", "cancel", "tick", "tick"])
@@ -306,7 +296,10 @@ async def random_session(seed: int) -> PaperBroker:
         try:
             if action == "entry":
                 make_entry = make.order_request if side is Side.BUY else sell_request
-                request = make_entry(idempotency_key=f"k{step}", quantity=quantity)
+                target = D(2003) if side is Side.BUY else D(1997)
+                request = make_entry(
+                    idempotency_key=f"k{step}", quantity=quantity, take_profit=target
+                )
                 orders.append(await broker.submit_order(request))
             elif action == "exit":
                 request = make.close_request(f"k{step}", quantity, side)
@@ -314,7 +307,9 @@ async def random_session(seed: int) -> PaperBroker:
             elif action == "cancel" and orders:
                 await broker.cancel_order(rng.choice(orders).order_id)
             elif action == "tick":
-                bid = D(rng.randint(199600, 200400)) / 100
+                # Now and then far enough to reach a stop-loss or take-profit.
+                reach = 1200 if rng.random() < 0.15 else 400
+                bid = D(rng.randint(200000 - reach, 200000 + reach)) / 100
                 broker.process_tick(tick_at(step, str(bid), str(bid + D("0.30"))))
         except BrokerError:
             pass
@@ -325,7 +320,10 @@ async def random_session(seed: int) -> PaperBroker:
 async def check_books(broker: PaperBroker, orders: list[Order]) -> None:
     net = sum((f.quantity if f.side is Side.BUY else -f.quantity for f in broker.fills), D(0))
     cash = sum(
-        ((-f.price if f.side is Side.BUY else f.price) * f.quantity * 100 for f in broker.fills),
+        (
+            (-f.price if f.side is Side.BUY else f.price) * f.quantity * 100 - f.commission
+            for f in broker.fills
+        ),
         D(0),
     )
     signed = sum(
@@ -341,14 +339,15 @@ async def check_books(broker: PaperBroker, orders: list[Order]) -> None:
 
     for submitted in orders:
         order = await broker.get_order(submitted.order_id)
-        filled = sum((f.quantity for f in broker.fills if f.order_id == order.order_id), D(0))
+        own = [f for f in broker.fills if f.order_id == order.order_id]
+        filled = sum((f.quantity for f in own if f.reason is FillReason.ORDER), D(0))
         assert order.filled_quantity == filled
 
 
 @pytest.mark.parametrize("seed", range(8))
 async def test_books_always_balance_and_sessions_are_reproducible(seed: int) -> None:
     first, second = await random_session(seed), await random_session(seed)
-    assert first.fills
+    assert {fill.reason for fill in first.fills} == set(FillReason)
     assert first.fills == second.fills
     assert await first.get_account() == await second.get_account()
     assert await first.get_positions() == await second.get_positions()

@@ -1,17 +1,16 @@
-"""Decides how much of an order one tick fills. The broker decides the price."""
+"""Decides how much of an order or exit one tick fills. The broker decides the price."""
 
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
 from core.domain.market import MarketTick
-from core.domain.orders import Order
 from core.domain.validation import require_positive
 
 
 class FillModel(Protocol):
-    def quantity(self, order: Order, tick: MarketTick) -> Decimal:
-        """Return lots to fill now, from zero up to the order's remaining quantity."""
+    def quantity(self, remaining: Decimal, tick: MarketTick) -> Decimal:
+        """Return lots to fill now, from zero up to what remains."""
         ...
 
 
@@ -19,8 +18,8 @@ class FillModel(Protocol):
 class FullFill:
     """Fills everything on the first eligible tick. Optimistic: ignores available liquidity."""
 
-    def quantity(self, order: Order, tick: MarketTick) -> Decimal:
-        return order.remaining_quantity
+    def quantity(self, remaining: Decimal, tick: MarketTick) -> Decimal:
+        return remaining
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,5 +31,5 @@ class LimitedFill:
     def __post_init__(self) -> None:
         require_positive("maximum_per_tick", self.maximum_per_tick)
 
-    def quantity(self, order: Order, tick: MarketTick) -> Decimal:
-        return min(order.remaining_quantity, self.maximum_per_tick)
+    def quantity(self, remaining: Decimal, tick: MarketTick) -> Decimal:
+        return min(remaining, self.maximum_per_tick)

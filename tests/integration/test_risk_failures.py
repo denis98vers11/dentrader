@@ -166,16 +166,15 @@ async def test_kill_switch_stops_a_partly_filled_entry_and_allows_the_exit() -> 
     assert await reason(system) == "KILL_SWITCH"
 
 
-async def test_daily_limit_stays_hit_after_the_price_recovers() -> None:
+async def test_price_jump_through_the_stop_reaches_the_daily_limit() -> None:
     scenario = Scenario()
     system = await scenario.begin()
     await scenario.buy()
     await scenario.move()
-    await scenario.move("1982.00")  # far through the stop: more than 1% lost for a moment
-    assert system.account.equity < D(9900)
-    await scenario.move()  # the exit fills at the old price
+    await scenario.move("1982.00")  # the stop was at 1998.00 and fills at 1981.80
     assert system.positions == ()
-    assert system.account.equity > D(9980)
+    assert system.account.balance == system.account.equity < D(9900)
+    await scenario.move()
     assert kill_reason(system) is None
     assert await reason(system) == "DAILY_LOSS_LIMIT"
 
@@ -216,7 +215,6 @@ async def test_restart_with_an_open_position_keeps_managing_it(tmp_path: Path) -
     await scenario.move()
     system.restart_risk()
     await scenario.move("1997.90")  # through the stop
-    await scenario.move("1997.90")
     assert system.positions == ()
     assert kill_reason(system) is None
     assert system.risk.state is not None

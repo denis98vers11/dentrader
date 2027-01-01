@@ -15,7 +15,7 @@ import pytest
 from adapters.brokers.base import BrokerAdapter
 from adapters.brokers.paper import FillModel, FullFill, LimitedFill, PaperBroker
 from core.config.settings import Settings, load_settings
-from core.domain.enums import OrderStatus, OrderType, Side, SignalAction
+from core.domain.enums import FillReason, OrderStatus, OrderType, Side, SignalAction
 from core.domain.errors import DomainValidationError
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
@@ -94,7 +94,7 @@ class System:
         assert signal.action is SignalAction.BUY
         assert signal.stop_loss is not None
         costs = self.settings.execution_costs
-        distance = tick.ask - signal.stop_loss + 2 * costs.market_slippage
+        distance = tick.ask - signal.stop_loss + costs.largest_round_trip_slippage
         loss_per_lot = distance * self.instrument.contract_size + costs.commission_per_lot
         budget = account.equity * self.settings.risk_limits.risk_per_trade
         step = self.instrument.lot_step
@@ -151,8 +151,8 @@ async def test_profitable_trade_from_signal_to_closed_position(settings: Setting
     system = System(settings)
     tick = await system.start()
     result, request = await system.entry(tick)
-    # 0.25% of 10,000 is 25. The stop is 5.30 away. With 0.20 slippage and 7 USD commission
-    # that is 557 per lot, which allows 0.04 lots.
+    # 0.25% of 10,000 is 25. The stop is 5.30 away. With 0.30 slippage and 7 USD commission
+    # that is 567 per lot, which allows 0.04 lots.
     assert request.quantity == D("0.04")
 
     entry = await system.broker.submit_order(request)
@@ -164,17 +164,16 @@ async def test_profitable_trade_from_signal_to_closed_position(settings: Setting
     assert position.quantity == D("0.04")
     assert (position.stop_loss, position.take_profit) == (D("1995"), D("2010"))
 
-    target, _ = system.market("2010.00")
-    exit_order = await system.broker.submit_order(system.exit(position, target))
-    _, (exit_fill,) = system.market("2010.00")
+    _, (exit_fill,) = system.market("2010.50")
+    assert (exit_fill.reason, exit_fill.price) == (FillReason.TAKE_PROFIT, D("2010"))
 
     assert await system.broker.get_positions() == ()
     account = await system.broker.get_account()
-    assert account.balance == account.equity == D("10037.72")  # 9.50 x 0.04 lots x 100 - 0.28
+    assert account.balance == account.equity == D("10038.12")  # 9.60 x 0.04 lots x 100 - 0.28
     assert account.margin_used == 0
 
     # Every execution can be traced back to the tick that started it.
-    assert (entry_fill.order_id, exit_fill.order_id) == (entry.order_id, exit_order.order_id)
+    assert entry_fill.order_id == exit_fill.order_id == entry.order_id
     stored = await system.broker.get_order(entry_fill.order_id)
     assert stored.status is OrderStatus.FILLED
     assert stored.request.risk_decision.signal_id == result.signal.signal_id
@@ -182,19 +181,15 @@ async def test_profitable_trade_from_signal_to_closed_position(settings: Setting
 
 
 async def test_loss_at_the_stop_price_stays_within_the_risk_budget(settings: Settings) -> None:
-    """The exit is explicit because the paper broker does not execute stops yet."""
     system = System(settings)
     _, request = await system.entry(await system.start())
     await system.broker.submit_order(request)
     system.market("2000.00")
-    (position,) = await system.broker.get_positions()
-
-    stop, _ = system.market("1995.00")
-    await system.broker.submit_order(system.exit(position, stop))
-    system.market("1995.00")
+    _, (stopped,) = system.market("1995.00")
+    assert stopped.reason is FillReason.STOP_LOSS
 
     loss = BALANCE - (await system.broker.get_account()).balance
-    assert loss == request.risk_decision.maximum_loss == D("22.28")
+    assert loss == request.risk_decision.maximum_loss == D("22.68")
     assert loss <= BALANCE * settings.risk_per_trade
 
 
