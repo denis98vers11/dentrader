@@ -1,6 +1,6 @@
 # Market data
 
-Decisions approved for Sprint 2. Contracts, settings and the session calendar exist so far.
+Decisions approved for Sprint 2, and how they are implemented.
 
 | Topic | Decision |
 |---|---|
@@ -17,6 +17,34 @@ Decisions approved for Sprint 2. Contracts, settings and the session calendar ex
 | Holidays | No calendar yet; they appear as gaps |
 
 Thresholds are configurable starting points, not validated values.
+
+## Tick files
+
+Code: [`adapters/market_data/csv_ticks.py`](../adapters/market_data/csv_ticks.py). UTF-8 `.csv` or
+`.csv.gz`, one tick per row in time order:
+
+```text
+timestamp,bid,ask,bid_size,ask_size
+2027-01-04T12:00:00.123Z,2000.10,2000.40,,
+```
+
+- The two size columns are optional. They are accepted but not stored.
+- Timestamps need an explicit offset or `Z`, and at most microseconds.
+- Prices are plain decimals: no exponent, quotes or thousands separators.
+- The dataset ID is the SHA-256 of the file. A tick ID is its first 12 characters plus the line
+  number, so each tick leads back to an exact row.
+
+| Problem | Handling |
+|---|---|
+| Wrong header, damaged archive, no valid ticks, file changed while reading | Import fails |
+| Malformed row, invalid time or price, ask below bid, older than the previous tick | Row rejected |
+| Exact repeat of the previous tick | Dropped and counted |
+| Same time, different price | Kept, in file order |
+| Extreme spread or move | Kept and marked suspect; returning from a bad price is marked too |
+| More rejected rows than the limit | Import fails at the end |
+
+The report counts every outcome, unexpected gaps and ticks outside trading hours. It lists the line
+and reason of the first 1,000 rejected rows.
 
 ## Trading sessions
 
