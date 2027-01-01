@@ -37,6 +37,15 @@ class OrderStatus(str, Enum):
     REJECTED = "REJECTED"
 
 
+class FeedStatus(str, Enum):
+    """Health of the market data behind a decision. Only OK permits a new trade."""
+
+    OK = "OK"
+    STALE = "STALE"
+    SUSPECT = "SUSPECT"
+    DISCONNECTED = "DISCONNECTED"
+
+
 class Timeframe(str, Enum):
     M1 = "M1"
     M5 = "M5"

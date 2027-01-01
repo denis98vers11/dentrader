@@ -32,6 +32,21 @@ CI runs the same commands on Windows and Linux.
 | Types | `uv run mypy` |
 | Module boundaries | `uv run lint-imports` |
 
+## Market data
+
+Import a historical bid/ask tick file into `research/datasets` and build its candles:
+
+```powershell
+uv run python -m scripts.import_ticks ticks.csv --source provider-name
+```
+
+The file format is described in [docs/MARKET_DATA.md](docs/MARKET_DATA.md), and the indicators in
+[docs/FEATURES.md](docs/FEATURES.md). To measure speed on your computer:
+
+```powershell
+uv run python -m scripts.benchmark_market_data
+```
+
 ## Continuous integration
 
 [The workflow](.github/workflows/ci.yml) runs every check above on Windows and Linux for each pull
@@ -59,6 +74,11 @@ missing. `.env` is ignored by Git; never commit credentials.
 | `RISK_PER_TRADE` | Yes | Fraction of equity, up to `0.05` (`0.0025` is 0.25%) |
 | `DAILY_LOSS_LIMIT` | Yes | Fraction of equity, up to `0.20`, not below `RISK_PER_TRADE` |
 | `MAX_OPEN_POSITIONS` | Yes | `1` |
+| `STALE_AFTER_SECONDS` | Yes | Whole seconds, not above `UNEXPECTED_GAP_SECONDS` |
+| `UNEXPECTED_GAP_SECONDS` | Yes | Whole seconds, up to `3600` |
+| `MAX_SPREAD` | Yes | Price units (USD per ounce) |
+| `MAX_TICK_MOVE` | Yes | Fraction of price, up to `0.10` (`0.01` is 1%) |
+| `MAX_REJECTED_ROWS` | Yes | Fraction of rows, up to `0.10` (`0.001` is 0.1%) |
 | `ENABLE_LIVE_TRADING` | No | `false` |
 | `BROKER_PROVIDER` | No | `none` (no external broker) |
 | `APP_ENV` | No | `development`, `test`, `production` |

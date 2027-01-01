@@ -8,13 +8,16 @@ from decimal import Decimal
 from typing import Any
 
 from adapters.brokers.paper import PaperBroker
-from core.domain.enums import OrderStatus, OrderType, Side, SignalAction, Timeframe
+from core.domain.bars import Bar, SpreadStats
+from core.domain.enums import FeedStatus, OrderStatus, OrderType, Side, SignalAction, Timeframe
+from core.domain.features import MarketFeatures, TimeframeFeatures
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import Candle, MarketTick
 from core.domain.orders import Fill, Order, OrderRequest
 from core.domain.portfolio import AccountSnapshot, Position
 from core.domain.risk import RiskDecision, RiskLimits
 from core.domain.signals import StrategyResult, TradingSignal
+from core.market_data.quality import DataQualityLimits
 
 NOW = datetime(2027, 1, 4, 12, 0, tzinfo=UTC)
 SYMBOL = "XAUUSD"
@@ -214,3 +217,58 @@ def close_request(
         take_profit=None,
         risk_decision=decision,
     )
+
+
+def spread_stats(**overrides: Any) -> SpreadStats:
+    values: dict[str, Any] = {
+        "closing": D("0.30"),
+        "minimum": D("0.20"),
+        "maximum": D("0.40"),
+        "total": D("1.20"),
+    }
+    return SpreadStats(**(values | overrides))
+
+
+def bar(**overrides: Any) -> Bar:
+    values: dict[str, Any] = {
+        "candle": candle(tick_volume=D(4)),
+        "spread": spread_stats(),
+        "bid_total": D("8002"),
+        "suspect": False,
+    }
+    return Bar(**(values | overrides))
+
+
+def timeframe_features(**overrides: Any) -> TimeframeFeatures:
+    values: dict[str, Any] = {
+        "timeframe": Timeframe.M1,
+        "candle_close_time": NOW,
+        "body_ratio": 0.5,
+        "upper_wick_ratio": 0.25,
+        "lower_wick_ratio": 0.25,
+    }
+    return TimeframeFeatures(**(values | overrides))
+
+
+def market_features(**overrides: Any) -> MarketFeatures:
+    values: dict[str, Any] = {
+        "symbol": SYMBOL,
+        "timestamp": NOW,
+        "tick_id": "tick-1",
+        "feed_status": FeedStatus.OK,
+        "spread": D("0.30"),
+        "session_vwap": D("2000"),
+        "timeframes": (timeframe_features(),),
+    }
+    return MarketFeatures(**(values | overrides))
+
+
+def quality_limits(**overrides: Any) -> DataQualityLimits:
+    values: dict[str, Any] = {
+        "stale_after": timedelta(seconds=5),
+        "unexpected_gap": timedelta(minutes=5),
+        "maximum_spread": D("1.00"),
+        "maximum_tick_move": D("0.01"),
+        "maximum_rejected_rows": D("0.001"),
+    }
+    return DataQualityLimits(**(values | overrides))

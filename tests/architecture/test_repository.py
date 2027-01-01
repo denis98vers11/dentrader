@@ -50,3 +50,16 @@ def test_paper_broker_imports_nothing_that_could_reach_a_network() -> None:
             else:
                 continue
             assert {name.split(".")[0] for name in names} <= allowed, path
+
+
+def test_no_project_code_imports_a_network_library() -> None:
+    """All data is local in this phase, so nothing outside the unused API needs a network."""
+    banned = {"aiohttp", "ftplib", "http", "httpx", "requests", "socket", "urllib", "websockets"}
+    files = [p for top in ("core", "adapters", "scripts") for p in (ROOT / top).rglob("*.py")]
+    assert files
+    for path in files:
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+            if isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            assert not {name.split(".")[0] for name in names} & banned, path

@@ -24,6 +24,15 @@ StrategyResult -> Decision Engine -> Risk Engine -> RiskDecision -> OrderRequest
 
 Strategies propose; only risk-approved requests reach a broker.
 
+## Market data path
+
+```text
+tick file -> CsvTickFile -> TickValidator -> TickStore -> FeatureEngine -> MarketFeatures
+```
+
+The same validator and feature engine are meant for a later live feed. Replaying from the file or
+from the store gives identical results.
+
 ## Status
 
 | Area | State |
@@ -31,5 +40,6 @@ Strategies propose; only risk-approved requests reach a broker.
 | Domain models, configuration, broker interface | Implemented |
 | Paper broker | Skeleton; see [its limits](API_CONTRACTS.md#paper-broker-gold-005) |
 | Risk Engine | Not implemented; **no sprint in the spec owns the first version** |
-| Market data, features, strategies, backtesting, regime, API, worker | Later sprints |
+| Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
+| Strategies, backtesting, regime, API, worker | Later sprints |
 | Live trading | Not supported |
