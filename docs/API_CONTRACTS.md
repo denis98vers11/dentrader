@@ -1,6 +1,6 @@
 # Contracts
 
-Interfaces between modules. The broker contract arrives with GOLD-004. There is no HTTP API yet.
+Interfaces between modules. There is no HTTP API yet.
 
 ## Domain models (GOLD-002)
 
@@ -52,3 +52,46 @@ fill. `CREATED` and `SUBMITTED` may become `REJECTED`. Further partial fills are
 - `RiskDecision` does not limit reuse; the broker's idempotency key prevents duplicate orders.
 - Whether candles use bid, ask or mid prices is undecided and must be settled in Sprint 2.
 - Strategy parameters and regime, also required by §2.3, will be recorded with the decision log.
+
+## Broker interface (GOLD-004)
+
+Code: [`core/execution/broker.py`](../core/execution/broker.py), re-exported from
+`adapters/brokers/base.py`. Every adapter must pass
+[`tests/contract/broker_contract.py`](../tests/contract/broker_contract.py).
+
+| Method | Returns | Specific errors |
+|---|---|---|
+| `connect`, `disconnect` | Nothing; safe to repeat | |
+| `get_account` | `AccountSnapshot` | |
+| `get_positions` | Tuple of `Position`, empty when flat | |
+| `get_quote` | `MarketTick` | `QuoteUnavailableError` |
+| `submit_order` | `Order` | `OrderRejectedError`, `DuplicateOrderError` |
+| `cancel_order` | `Order` | `OrderNotFoundError`, `OrderNotCancellableError` |
+| `get_order` | `Order` | `OrderNotFoundError` |
+
+All methods except `connect` and `disconnect` raise `BrokerNotConnectedError` while disconnected.
+Any method may raise `BrokerTimeoutError`. All errors derive from `BrokerError`.
+
+Rules:
+
+- **Duplicates:** the same idempotency key and request returns the existing order. The same key
+  with a different request raises `DuplicateOrderError`.
+- **Rejection:** raises an error carrying the recorded `REJECTED` order, so it cannot be overlooked.
+- **Timeout:** the outcome is unknown. It is deliberately not an `OrderError`. Repeat the identical
+  request; never use a new key.
+- **Cancel:** repeating a cancel is safe. An earlier partial fill is kept.
+- **`reduce_only`:** the broker must ensure such an order never opens, grows or reverses a position.
+
+### Known gaps
+
+Required by spec §13 and §19, but missing from the interface in §6.1:
+
+- Listing open orders and fills, for reconciliation after a restart.
+- Finding an order by idempotency key. After a timeout, repeating the request is safe, but it
+  places the order if the first attempt never arrived.
+- Fetching the instrument specification.
+
+## Storage interface
+
+`OrderRepository` in [`core/domain/repositories.py`](../core/domain/repositories.py) stores the
+latest state of each order. It has no implementation yet.
