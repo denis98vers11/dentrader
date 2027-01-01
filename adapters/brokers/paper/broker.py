@@ -4,7 +4,7 @@ Limits of this simulation, which make results unsuitable for judging a strategy:
 
 - Stop-loss and take-profit are judged only at ticks, so what happens between two ticks is unseen.
 - Slippage and latency are fixed, whatever the size of the order or the state of the market.
-- Cancelling has no latency. No swap or margin call.
+- Cancelling has no latency. No swap or margin call; margin is checked only when ordering.
 - Market orders in one instrument, with one position at a time.
 - State is lost when the process ends.
 """
@@ -271,6 +271,9 @@ class PaperBroker:
         market = _price(side, tick)
         if self._is_stop_triggered:
             reason, price = FillReason.STOP_LOSS, _slipped(side, tick, self._costs.stop_slippage)
+            if target is not None:
+                # A late stop fill after a strong recovery must not beat the take-profit.
+                price = max(price, target) if side is Side.BUY else min(price, target)
         elif target is not None and (market <= target if side is Side.BUY else market >= target):
             reason, price = FillReason.TAKE_PROFIT, target
         else:

@@ -13,7 +13,7 @@ import pytest
 
 from adapters.brokers.paper import FillModel, FullFill, LimitedFill
 from adapters.storage.risk_state import RiskStateFile
-from core.domain.enums import FillReason, Side
+from core.domain.enums import FillReason, OrderStatus, Side
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order
 from core.market_data.sessions import NEW_YORK, is_market_open
@@ -25,7 +25,10 @@ START = datetime(2027, 1, 7, 14, tzinfo=UTC)
 
 
 def market(seed: int, hours: int) -> list[MarketTick]:
-    """One tick every 30 seconds while the market is open, with price jumps after closures."""
+    """A tick every 30 seconds while the market is open, with price jumps after closures.
+
+    Some are followed by two more within a second, one before and one after the order latency.
+    """
     rng, cents, ticks, was_open = random.Random(seed), 200000, [], True
     for index in range(hours * 120):
         moment = START + index * timedelta(seconds=30)
@@ -35,6 +38,11 @@ def market(seed: int, hours: int) -> list[MarketTick]:
         cents += rng.randint(-60, 60) + (0 if was_open else rng.randint(-300, 300))
         was_open = True
         ticks.append(quote(moment, D(cents) / 100))
+        if rng.random() < 0.2:
+            for milliseconds in (200, 700):
+                cents += rng.randint(-20, 20)
+                later = moment + timedelta(milliseconds=milliseconds)
+                ticks.append(quote(later, D(cents) / 100))
     return ticks
 
 
@@ -72,6 +80,7 @@ def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[st
     for fill in fills:
         by_time.setdefault(fill.timestamp, []).append(fill)
     held, stop, target, is_stopped = D(0), D(0), None, False
+    remaining = {order_id: order.request.quantity for order_id, order in orders.items()}
     for tick in ticks:
         now = by_time.pop(tick.timestamp, [])
         attached = [fill for fill in now if fill.reason is not FillReason.ORDER]
@@ -86,7 +95,20 @@ def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[st
         if expected:
             # Nothing else may happen on that tick, as every open order is cancelled.
             assert now == attached
+        filled = {fill.order_id for fill in now if fill.reason is FillReason.ORDER}
+        for order_id, order in orders.items():
+            # An order that is not cancelled must fill on the first tick after the latency.
+            if (
+                remaining[order_id]
+                and tick.timestamp >= order.created_at + timedelta(milliseconds=500)
+                and not (
+                    order.status is OrderStatus.CANCELLED and order.updated_at <= tick.timestamp
+                )
+            ):
+                assert order_id in filled
         for fill in now:
+            if fill.reason is FillReason.ORDER:
+                remaining[fill.order_id] -= fill.quantity
             order = orders[fill.order_id]
             sign = 1 if fill.side is Side.BUY else -1
             quoted = tick.ask if fill.side is Side.BUY else tick.bid
@@ -94,7 +116,10 @@ def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[st
                 assert fill.price == target
             else:
                 slippage = "0.20" if fill.reason is FillReason.STOP_LOSS else "0.10"
-                assert fill.price == quoted + sign * D(slippage)
+                price = quoted + sign * D(slippage)
+                if fill.reason is FillReason.STOP_LOSS and target is not None:
+                    price = min(price, target) if sign < 0 else max(price, target)
+                assert fill.price == price
             assert fill.timestamp >= order.created_at + timedelta(milliseconds=500)
             assert fill.commission == fill.quantity * D("3.50")
             if held == 0:
@@ -105,6 +130,9 @@ def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[st
         market = tick.bid if held > 0 else tick.ask
         if held and (market - stop) * (1 if held > 0 else -1) <= 0:
             is_stopped = True
+        if held and is_stopped:
+            for order in orders.values():
+                assert order.is_terminal or order.created_at > tick.timestamp
     assert by_time == {}
     assert {fill.reason for fill in fills} == set(FillReason)
 

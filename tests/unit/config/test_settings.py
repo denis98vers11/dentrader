@@ -171,6 +171,23 @@ def test_invalid_quality_values_fail(
         load_settings()
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("PAPER_MARKET_SLIPPAGE", "1E+30"),
+        ("PAPER_STOP_SLIPPAGE", "1E+30"),
+        ("TICK_SIZE", "1E-40"),
+        ("PAPER_LATENCY_MS", "99999999999999999999"),
+    ],
+)
+def test_numbers_beyond_calculation_are_reported(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ConfigurationError, match="too large or too small"):
+        load_settings()
+
+
 def test_quality_settings_become_limits() -> None:
     limits = load_settings().data_quality_limits
     assert limits.stale_after == timedelta(seconds=5)

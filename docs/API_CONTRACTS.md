@@ -123,10 +123,10 @@ memory and receives the market through `process_tick`.
   `FullFill` fills at once; `LimitedFill` fills a fixed number of lots per tick.
 - **Stop-loss:** triggers when the price at which the position closes reaches it. It fills on that tick
   at the market price made worse by `PAPER_STOP_SLIPPAGE`, so a price jump costs more than planned. Once
-  triggered it closes everything, even if the price recovers.
+  triggered it closes everything, even if the price recovers, but never at a better price than the take-profit.
 - **Take-profit:** fills at exactly its price, only while the market is there or beyond.
-- **Order of events:** both come before orders and have no latency. If one of them fills, every open
-  order is cancelled, including a pending exit: check the position before sending a new one. A
+- **Order of events:** both come before orders and have no latency. When a stop triggers or a
+  take-profit fills, every open order is cancelled, including a pending exit: check the position before sending a new one. A
   position that opens beyond its stop is closed on the next tick.
 - **Their fills** name the reason and carry the ID of the entry order. They do not change that order's
   filled quantity, so add up only fills with the reason `ORDER` for an order.
@@ -149,7 +149,9 @@ Any report based on this broker must name these limits:
 - Slippage and latency are fixed, whatever the order size, volatility or news. Their values are
   placeholders until they are checked against a broker.
 - Stop-loss and take-profit are judged only at ticks, so a move between two ticks is unseen.
-- Cancelling has no latency. There is no swap, margin call or currency conversion.
+- The entry price can move away during the latency, so a loss at the stop can exceed the planned one.
+- Cancelling has no latency. There is no swap, margin call or currency conversion. Margin is checked
+  when an order is submitted, not when it fills.
 - How much of an order fills per tick is a chosen model, not real market depth.
 - State is lost on restart.
 

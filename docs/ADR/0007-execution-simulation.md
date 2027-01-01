@@ -19,11 +19,15 @@
 - A fill names its reason. A stop-loss or take-profit fill carries the ID of the entry order that it
   was attached to, because no separate order exists for it.
 
-- Stop-loss and take-profit have no latency, because a broker holds them next to the market. If one of
-  them fills, all open orders are cancelled, so none can exceed or reopen the position.
+- Stop-loss and take-profit have no latency, because a broker holds them next to the market. When a
+  stop triggers or a take-profit fills, all open orders are cancelled, so none can exceed or reopen
+  the position.
+- A stop-loss that fills late, after a strong recovery, never gets a better price than the take-profit.
 
 ## Consequences
 
+- Because of latency, an entry can fill at a worse price than the Risk Engine planned with. The loss at
+  the stop is then larger than planned, as it would be in reality.
 - An existing `.env` must be extended with the three `PAPER_` settings in `.env.example`.
 - The default values are placeholders until they are checked against a broker.
 - Positions held over 17:00 New York look slightly better or worse than in reality, as swap is missing.

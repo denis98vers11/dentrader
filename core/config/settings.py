@@ -76,6 +76,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _check_limits(self) -> Self:
+        try:
+            self._require_usable_limits()
+        except ArithmeticError:  # Not a ValueError, so pydantic would not report it.
+            raise ValueError("a number is too large or too small to calculate with") from None
+        return self
+
+    def _require_usable_limits(self) -> None:
         _ = self.risk_limits, self.data_quality_limits, self.execution_costs
         if not self.instrument.is_valid_quantity(self.max_position_lots):
             raise ValueError("MAX_POSITION_LOTS must be at least MIN_LOT and fit LOT_STEP")
@@ -90,7 +97,6 @@ class Settings(BaseSettings):
                 "SLIPPAGE_ALLOWANCE must cover PAPER_MARKET_SLIPPAGE at entry and the larger "
                 "PAPER_ slippage at exit"
             )
-        return self
 
     @property
     def risk_limits(self) -> RiskLimits:
