@@ -297,6 +297,8 @@ def test_third_loss_in_a_contradictory_update_still_causes_the_pause(
     risk = manager(MemoryStore(before))
     risk.update(make.account(**account), (), fills)
     assert kill_reason(risk) is not None
+    assert risk.state is not None
+    assert risk.state.consecutive_losses == (3 if fills else 2)  # a reported loss counts at once
     later = NOW + SECOND
     good = make.account(timestamp=later)
     risk.update(good, (), ())
