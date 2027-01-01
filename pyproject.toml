@@ -28,6 +28,10 @@ select = ["E", "W", "F", "I", "N", "B", "UP", "ASYNC", "DTZ", "RUF"]
 # The specification defines enums as `class X(str, Enum)`.
 ignore = ["UP042"]
 
+[tool.ruff.lint.per-file-ignores]
+# Tests use `D` as shorthand for Decimal.
+"tests/**" = ["N817"]
+
 [tool.ruff.format]
 line-ending = "lf"
 
