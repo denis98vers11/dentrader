@@ -123,3 +123,16 @@ def test_rows_up_to_a_second_late_get_the_time_before(tmp_path: Path) -> None:
     assert convert(archive(tmp_path, *rows), output).delayed == 1
     lines = gzip.decompress(output.read_bytes()).decode().splitlines()[1:]
     assert [line[17:19] for line in lines] == ["05", "05", "05", "03"]  # the last is left to import
+
+
+def test_hour_written_twice_is_kept_once(tmp_path: Path) -> None:
+    hour = tuple(f"20251026 19{minute:02}00000,{minute + 1},99,0" for minute in range(60))
+    after = "20251026 200000000,70,99,0"
+    changed = "20251026 190000000,77,99,0"
+    output = tmp_path / "ticks.csv.gz"
+    result = convert(archive(tmp_path, *hour, *hour, after, changed), output)
+    assert (result.read, result.written, result.repeated) == (122, 62, 60)
+    lines = gzip.decompress(output.read_bytes()).decode().splitlines()[1:]
+    prices = [line.split(",")[1] for line in lines]
+    # A late row with another price is no repetition. It is left for the import to refuse.
+    assert prices == [*map(str, range(1, 61)), "70", "77"]

@@ -25,7 +25,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
             result = convert(archive, output, one_per_second=options.one_per_second)
             print(
                 f"{output}: {result.written} of {result.read} rows, "
-                f"{result.delayed} delayed by up to a second"
+                f"{result.delayed} delayed by up to a second, {result.repeated} repeated"
             )
         except TickFileError as error:
             print(f"Conversion failed: {error}", file=sys.stderr)

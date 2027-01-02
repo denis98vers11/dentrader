@@ -36,11 +36,15 @@ class Conversion:
     delayed rows were up to one second older than the row before. Newer files have whole seconds
     only, so their order within a second is uncertain. They get the time of the row before, which
     can make information later but never earlier.
+
+    repeated rows were left out. On the Sunday when the clock goes back, the files contain one hour
+    twice, word for word.
     """
 
     read: int = 0
     written: int = 0
     delayed: int = 0
+    repeated: int = 0
 
 
 def convert(archive: Path, output: Path, *, one_per_second: bool = False) -> Conversion:
@@ -80,6 +84,7 @@ def convert(archive: Path, output: Path, *, one_per_second: bool = False) -> Con
 def _converted(lines: Iterable[str], result: Conversion) -> Iterator[tuple[datetime | None, str]]:
     """Yield time and prices; the time is None if the row is unreadable."""
     previous: datetime | None = None
+    hour, rows_of_hour, is_repeating = "", set[str](), False
     for line in lines:
         if not (text := line.strip()):
             continue
@@ -87,14 +92,16 @@ def _converted(lines: Iterable[str], result: Conversion) -> Iterator[tuple[datet
         if (match := _ROW.fullmatch(text)) is None:
             yield None, ","
             continue
+        if text[:11] != hour:
+            hour, rows_of_hour = text[:11], set()
         *numbers, bid, ask = match.groups()
         try:
-            year, month, day, hour, minute, second, milliseconds = map(int, numbers)
+            year, month, day, hours, minute, second, milliseconds = map(int, numbers)
             moment = datetime(
                 year,
                 month,
                 day,
-                hour,
+                hours,
                 minute,
                 second,
                 milliseconds * 1000,
@@ -103,9 +110,19 @@ def _converted(lines: Iterable[str], result: Conversion) -> Iterator[tuple[datet
         except ValueError:
             yield None, ","
             continue
-        if previous is not None and timedelta(0) < previous - moment <= _SECOND:
-            result.delayed += 1
-            moment = previous
+        if previous is not None:
+            is_repeating = (
+                text in rows_of_hour
+                and moment <= previous
+                and (is_repeating or previous - moment > _SECOND)
+            )
+            if is_repeating:
+                result.repeated += 1
+                continue
+            if timedelta(0) < previous - moment <= _SECOND:
+                result.delayed += 1
+                moment = previous
+        rows_of_hour.add(text)
         previous = moment
         yield moment, f"{bid},{ask}"
 

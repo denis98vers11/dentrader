@@ -135,3 +135,12 @@ def test_search_keeps_the_holdout_and_old_reports(
     Path("old.md").write_text("old", encoding="utf-8")
     assert find_signal.main([*arguments, "2026-09", "--output", "old.md"]) == 1
     assert Path("old.md").read_text(encoding="utf-8") == "old"
+
+
+def test_search_refuses_the_same_candles_twice(
+    data: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(find_signal, "HOLDOUT", date(2030, 1, 1))
+    arguments = ["--first", "2026-10", "--last", "2027-01", "--data", str(data), str(data)]
+    assert find_signal.main(arguments) == 1
+    assert "without overlap" in capsys.readouterr().err

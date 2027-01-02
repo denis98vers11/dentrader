@@ -20,6 +20,16 @@ Findings in the files of January to November 2026 (81 million quotes):
 - From June on, times have whole seconds only, and up to 0.6% of rows are one second out of order.
 - Half of all spreads were between 0.5 and 0.9 USD, far more than the 0.25 to 0.30 in our artificial data.
 - November ends on the 13th.
+
+Findings in the files of 2022 to 2025 (212 million quotes):
+
+- The clock follows the same rule as in 2026.
+- On the last Sunday of October one hour is written twice. The converter keeps it once.
+- **From late February to July 2023 whole hours are missing**, about 100 a month. They cannot be restored.
+- Half of all spreads were below 0.31 to 0.44 USD until 2024, and below 0.51 to 0.70 USD in 2025.
+
+Both periods:
+
 - The import rejected no row of the reduced files. Two quotes were outside trading hours.
 
 `--one-per-second` keeps the last quote of each second: 16 instead of 81 million quotes. Price peaks within
