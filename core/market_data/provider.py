@@ -1,8 +1,9 @@
 """The source of market data, independent of where it comes from."""
 
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from typing import Protocol
 
+from core.domain.market import MarketTick
 from core.market_data.validator import ValidatedTick
 
 
@@ -24,3 +25,17 @@ class HistoricalTickSource(Protocol):
         therefore keep nothing until the iterator has finished.
         """
         ...
+
+
+class LiveTickSource(Protocol):
+    """An endless stream of current ticks. It can only read, never trade."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def is_simulated(self) -> bool:
+        """Whether the prices are invented. Results then say nothing about the real market."""
+        ...
+
+    def ticks(self) -> AsyncIterator[MarketTick]: ...

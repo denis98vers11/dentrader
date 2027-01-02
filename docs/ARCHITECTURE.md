@@ -45,5 +45,6 @@ from the store gives identical results.
 | Strategies | Eight implemented, not yet tested on real data; see [TRADING_SPEC.md](TRADING_SPEC.md) |
 | Trading cycle, backtest engine | Implemented; see [TRADING_SPEC.md](TRADING_SPEC.md) |
 | Regime, Decision Engine | Implemented with fixed rules and an assumed advantage; no trained model |
-| API, worker, live data | Later sprints |
+| Worker, API | Implemented with simulated prices, see [OPERATIONS.md](OPERATIONS.md) |
+| Live data | Waits for a data provider |
 | Live trading | Not supported |

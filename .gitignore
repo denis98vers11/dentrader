@@ -18,6 +18,7 @@ htmlcov/
 .ipynb_checkpoints/
 
 # Local data and model artifacts
+/runtime/
 /research/datasets/*
 !/research/datasets/.gitkeep
 /models/artifacts/*
