@@ -17,8 +17,15 @@ from adapters.storage.parquet import ParquetTickStore
 from backtesting.engine.backtest import BacktestResult, BacktestSetup, run_backtest
 from backtesting.reports.markdown import write_report
 from core.config.settings import ConfigurationError, Settings, load_settings
+from core.decision.edge import AssumedAdvantage
+from core.decision.engine import DecisionEngine, SingleStrategy
+from core.execution.cycle import Proposer
 from core.market_data.storage import StorageError
+from core.regime.classifier import RuleBasedClassifier
 from core.strategies.catalogue import all_strategies
+
+DECISION = "decision"
+"""Stands for all strategies together, chosen by the Decision Engine."""
 
 # Only what influences a result. Connection settings could be secret.
 _REPORTED = (
@@ -54,7 +61,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     except ConfigurationError as error:
         print(f"Backtest failed: {error}", file=sys.stderr)
         return 1
-    names = [item.strategy_id for item in all_strategies(settings.tick_size)]
+    names = [DECISION] + [item.strategy_id for item in all_strategies(settings.tick_size)]
     parser = argparse.ArgumentParser(description="Backtest strategies on imported ticks.")
     parser.add_argument("--strategy", action="append", choices=names, help="default: all")
     parser.add_argument("--balance", type=_amount, default=Decimal(10000), help="in USD")
@@ -101,10 +108,24 @@ def _run(
     end: datetime | None,
     name: str,
 ) -> BacktestResult:
-    (strategy,) = (s for s in all_strategies(settings.tick_size) if s.strategy_id == name)
+    proposer = _proposer(settings, name)
     ticks = ParquetTickStore(data).read(settings.symbol, start, end)
     setup = BacktestSetup.from_settings(settings, balance)
-    return asyncio.run(run_backtest(ticks, strategy, setup))
+    return asyncio.run(run_backtest(ticks, proposer, setup))
+
+
+def _proposer(settings: Settings, name: str) -> Proposer:
+    strategies, classifier = all_strategies(settings.tick_size), RuleBasedClassifier()
+    if name == DECISION:
+        return DecisionEngine(
+            strategies=strategies,
+            classifier=classifier,
+            estimator=AssumedAdvantage(),
+            costs=settings.execution_costs,
+            instrument=settings.instrument,
+        )
+    (strategy,) = (item for item in strategies if item.strategy_id == name)
+    return SingleStrategy(strategy, classifier)
 
 
 def _start_of(day: date | None) -> datetime | None:

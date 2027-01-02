@@ -41,8 +41,35 @@ previous candle. A setup whose early exit already applies is not traded.
 | `donchian-breakout` | First close above the highest high of the 20 candles before it, 5m close above its EMA 20 | 1.5 x stop | Close below the middle of the channel | Breakout, trending |
 
 Code: [`trend.py`](../core/strategies/trend.py), [`reversion.py`](../core/strategies/reversion.py),
-[`breakout.py`](../core/strategies/breakout.py). Nothing checks the regimes until the Decision Engine
-exists. **No strategy has been tested on real data, so none is known to be profitable.**
+[`breakout.py`](../core/strategies/breakout.py). The Decision Engine enforces the regimes. **No strategy has been tested on real data, so none is known to be profitable.**
+
+## Market regime
+
+Code: [`core/regime/classifier.py`](../core/regime/classifier.py). The first rule that applies wins,
+so overlapping states are decided by this order. Dangerous states come first.
+
+| Order | Regime | Rule |
+|---:|---|---|
+| 1 | `UNKNOWN` | Feed not `OK`, or not enough history (about 2 hours) |
+| 2 | `HIGH_VOLATILITY` | Volatility of the last 20 minutes at least 1.8 times that of the last 100 |
+| 3 | `BREAKOUT` | Last 5m close outside the range of the 20 candles before it |
+| 4 | `TRENDING_UP`, `TRENDING_DOWN` | 5m EMA 20 moves at least 0.15 ATR per candle, and close and EMA 9 are on the same side of it |
+| 5 | `LOW_VOLATILITY` | The volatility ratio is at most 0.6 |
+| 6 | `RANGING` | Everything else |
+
+## Decision Engine
+
+Code: [`core/decision/engine.py`](../core/decision/engine.py). It proposes a trade only if:
+
+1. the regime is known and the strategy is meant for it,
+2. the trade does not go against a trend,
+3. the estimated edge is positive after spread, slippage and commission, and
+4. all remaining strategies agree on the direction. The largest edge wins.
+
+**The edge rests on an assumption.** Without skill, the chance to reach the target first is
+`risk / (risk + reward)`, and the trade loses its costs on average. `AssumedAdvantage` adds up to 20
+percentage points, in proportion to the score. Nothing supports this number yet. A validated model
+(GOLD-029) is meant to replace it.
 
 ## From signal to trade
 
@@ -67,7 +94,7 @@ uv run python -m scripts.run_backtest --output report.md
 ```
 
 This needs [imported ticks](MARKET_DATA.md#tick-files). Each strategy gets its own account. Useful
-options: `--strategy`, `--balance`, `--start`, `--end`, and `--workers` to run several at once.
+options: `--strategy` (`decision` is the Decision Engine), `--balance`, `--start`, `--end`, and `--workers` to run several at once.
 
 | Figure | Definition |
 |---|---|
@@ -82,5 +109,3 @@ Every report names its limits and warns below 100 trades or 60 days. **Do not ch
 parameters by these reports alone.** Separate validation data and walk-forward tests come first.
 
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).
-
-Open question: priority between overlapping regimes (for example trending and high volatility).

@@ -44,5 +44,6 @@ from the store gives identical results.
 | Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
 | Strategies | Eight implemented, not yet tested on real data; see [TRADING_SPEC.md](TRADING_SPEC.md) |
 | Trading cycle, backtest engine | Implemented; see [TRADING_SPEC.md](TRADING_SPEC.md) |
-| Regime, Decision Engine, API, worker | Later sprints |
+| Regime, Decision Engine | Implemented with fixed rules and an assumed advantage; no trained model |
+| API, worker, live data | Later sprints |
 | Live trading | Not supported |
