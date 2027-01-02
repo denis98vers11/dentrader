@@ -81,6 +81,9 @@ allowed, and then either manages the position or looks for an entry.
 - A position is closed at its maximum holding time, when the idea has failed, and half of
   `ENTRY_CUTOFF_MINUTES` before the market closes, so none is held through a closure.
 - If the planned holding time is unknown, for example after a restart, the position is closed at once.
+- If the broker does not answer an order, the same request is repeated at every tick until it does. The
+  broker recognizes its key, so it stays one order. Until then nothing else is ordered; the stop-loss at
+  the broker protects the position. An entry that arrives after its approval expired is cancelled.
 
 ## Backtest
 

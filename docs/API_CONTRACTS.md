@@ -153,7 +153,8 @@ Any report based on this broker must name these limits:
 - Cancelling has no latency. There is no swap, margin call or currency conversion. Margin is checked
   when an order is submitted, not when it fills.
 - How much of an order fills per tick is a chosen model, not real market depth.
-- State is lost on restart.
+- The account, the open position and recent fills can be saved (`account_state`) and restored. Orders
+  that were still waiting are cancelled by a restart.
 
 The reasons are in [ADR 0007](ADR/0007-execution-simulation.md).
 

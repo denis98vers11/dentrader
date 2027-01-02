@@ -6,13 +6,14 @@ Limits of this simulation, which make results unsuitable for judging a strategy:
 - Slippage and latency are fixed, whatever the size of the order or the state of the market.
 - Cancelling has no latency. No swap or margin call; margin is checked only when ordering.
 - Market orders in one instrument, with one position at a time.
-- State is lost when the process ends.
+- Nothing is saved by itself. The caller can save account_state and pass it as restored.
 """
 
 from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 
+from adapters.brokers.paper.account import PaperAccount
 from adapters.brokers.paper.fill_model import FillModel, FullFill
 from core.domain.costs import ExecutionCosts
 from core.domain.enums import FillReason, OrderStatus, Side
@@ -29,6 +30,9 @@ from core.execution.errors import (
     OrderRejectedError,
     QuoteUnavailableError,
 )
+
+_REMEMBERED = 100
+"""Keys and fills kept across a restart. Signals expire long before that many orders."""
 
 
 class PaperBroker:
@@ -50,8 +54,12 @@ class PaperBroker:
         costs: ExecutionCosts,
         started_at: datetime,
         fill_model: FillModel | None = None,
+        restored: PaperAccount | None = None,
     ) -> None:
-        """margin_rate is the fraction of a position's value held as margin, e.g. 0.05."""
+        """margin_rate is the fraction of a position's value held as margin, e.g. 0.05.
+
+        restored continues an earlier account instead of starting with starting_balance.
+        """
         require_text("account_id", account_id)
         require_positive("starting_balance", starting_balance)
         require_positive("margin_rate", margin_rate)
@@ -76,6 +84,12 @@ class PaperBroker:
         self._entry_order_id = ""
         """The order that opened the position. Its stop-loss and take-profit protect it."""
         self._is_stop_triggered = False
+        self._order_count = 0
+        self._fill_count = 0
+        self._used_keys: tuple[str, ...] = ()
+        """Keys of orders from before a restart. The orders themselves are gone."""
+        if restored is not None:
+            self._restore(restored)
 
     # BrokerAdapter interface
 
@@ -103,6 +117,8 @@ class PaperBroker:
         self._require_connection()
         known_id = self._order_ids_by_key.get(request.idempotency_key)
         if known_id is None:
+            if request.idempotency_key in self._used_keys:
+                raise DuplicateOrderError(request.idempotency_key)
             order = self._record(request)
         else:
             order = self._orders[known_id]
@@ -129,8 +145,23 @@ class PaperBroker:
 
     @property
     def fills(self) -> tuple[Fill, ...]:
-        """Every execution so far, oldest first."""
+        """Every execution so far, oldest first. After a restart, only the recent ones before."""
         return tuple(self._fills)
+
+    def account_state(self) -> PaperAccount:
+        """Return what has to be saved after each change, so that a restart can continue."""
+        keys = self._used_keys + tuple(self._order_ids_by_key)
+        return PaperAccount(
+            account_id=self._account_id,
+            balance=self._balance,
+            position=self._position,
+            entry_order_id=self._entry_order_id,
+            is_stop_triggered=self._is_stop_triggered,
+            order_count=self._order_count,
+            fill_count=self._fill_count,
+            recent_keys=keys[-_REMEMBERED:],
+            recent_fills=tuple(self._fills[-_REMEMBERED:]),
+        )
 
     def process_tick(self, tick: MarketTick) -> tuple[Fill, ...]:
         """Advance the market and return the resulting fills.
@@ -163,6 +194,20 @@ class PaperBroker:
         return tuple(fills)
 
     # Internals
+
+    def _restore(self, saved: PaperAccount) -> None:
+        if saved.account_id != self._account_id:
+            raise ValueError(f"the saved state belongs to account {saved.account_id}")
+        if saved.position is not None and saved.position.symbol != self._instrument.symbol:
+            raise ValueError(f"the saved position is in {saved.position.symbol}")
+        self._balance = saved.balance
+        self._position = saved.position
+        self._entry_order_id = saved.entry_order_id
+        self._is_stop_triggered = saved.is_stop_triggered
+        self._order_count = saved.order_count
+        self._fill_count = saved.fill_count
+        self._used_keys = saved.recent_keys
+        self._fills = list(saved.recent_fills)
 
     def _require_connection(self) -> None:
         if not self._connected:
@@ -221,8 +266,9 @@ class PaperBroker:
     def _record(self, request: OrderRequest) -> Order:
         reason = self._refusal_reason(request)
         created_at = max(self._now, request.timestamp)
+        self._order_count += 1
         order = Order(
-            order_id=f"{self._account_id}-order-{len(self._orders) + 1}",
+            order_id=f"{self._account_id}-order-{self._order_count}",
             request=request,
             status=OrderStatus.SUBMITTED if reason is None else OrderStatus.REJECTED,
             created_at=created_at,
@@ -344,8 +390,9 @@ class PaperBroker:
     ) -> Fill:
         commission = quantity * self._costs.commission_per_lot / 2
         self._balance -= commission
+        self._fill_count += 1
         fill = Fill(
-            fill_id=f"{self._account_id}-fill-{len(self._fills) + 1}",
+            fill_id=f"{self._account_id}-fill-{self._fill_count}",
             order_id=order_id,
             symbol=self._instrument.symbol,
             side=side,

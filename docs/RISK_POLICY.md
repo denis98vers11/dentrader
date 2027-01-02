@@ -125,7 +125,8 @@ Code: [`core/risk/manager.py`](../core/risk/manager.py) and
   exists counts as a loss. A trade whose fills never arrived is not counted, so check it by hand.
 - **Saving:** the state is saved on every update. If that fails, entries are refused until a later
   save succeeds. A restart before that returns to the older state, so a manual activation that could
-  not be saved reports an error: **activate it again after the restart.** If the file cannot be read, entries are refused until a person repairs it.
+  not be saved reports an error: **activate it again after the restart.** Fills that the Risk Engine had
+  not counted before a crash are counted at the restart. If the file cannot be read, entries are refused until a person repairs it.
 - **First start:** a separate, deliberate step that needs an account without positions. A missing file
   is never replaced automatically, as that would forget losses and the kill switch.
 

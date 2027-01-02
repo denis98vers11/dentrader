@@ -16,7 +16,7 @@ from core.domain.portfolio import AccountSnapshot, Position
 from core.domain.risk import RiskDecision, RiskLimits
 from core.domain.signals import StrategyResult
 from core.execution.broker import BrokerAdapter
-from core.execution.errors import OrderRejectedError
+from core.execution.errors import BrokerTimeoutError, OrderNotCancellableError, OrderRejectedError
 from core.features.engine import FeatureEngine
 from core.market_data.sessions import session_at
 from core.market_data.validator import ValidatedTick
@@ -67,6 +67,10 @@ class TradingCycle:
     With updates_when_idle False, the account is not read while nothing is open and nothing is
     proposed. That is much faster and changes nothing if only this code uses the account, so it is
     meant for backtests.
+
+    process may raise BrokerTimeoutError or BrokerNotConnectedError. Nothing is lost then: call it
+    again with the next tick. An order whose submission timed out may exist, so the same request is
+    repeated until there is an answer, and nothing else is ordered meanwhile.
     """
 
     def __init__(
@@ -91,6 +95,10 @@ class TradingCycle:
         self._account: AccountSnapshot | None = None
         self._orders: dict[str, Order] = {}
         """Orders that were still open when last seen."""
+        self._unconfirmed: OrderRequest | None = None
+        """A request without an answer. The broker may or may not have the order."""
+        self._pending_fills: list[Fill] = []
+        """Fills the Risk Engine has not counted yet."""
         self._last_candle: datetime | None = None
         self._last_signal_id = ""
         self._opened_by: StrategyResult | None = None
@@ -103,27 +111,53 @@ class TradingCycle:
 
     @property
     def is_idle(self) -> bool:
-        """Whether there is neither a position nor an open order."""
-        return not self._positions and not self._orders
+        """Whether there is neither a position nor an open order, not even a possible one."""
+        return not self._positions and not self._orders and self._unconfirmed is None
+
+    def resume(self, recent_fills: Sequence[Fill]) -> None:
+        """After a restart, count the fills that the Risk Engine had not seen when it stopped.
+
+        A fill at the very moment of the last update is taken as seen. If that is wrong, the
+        position does not match and the kill switch stops trading.
+        """
+        if self._risk.state is not None:
+            seen_until = self._risk.state.updated_at
+            self._pending_fills = [fill for fill in recent_fills if fill.timestamp > seen_until]
 
     async def process(self, item: ValidatedTick, fills: Sequence[Fill]) -> None:
         """Handle one tick. fills are those of this account since the previous call."""
         tick = item.tick
         if bars := self._features.add(item):
             self._last_candle = max(bar.candle.close_time for bar in bars)
-        if fills or not self.is_idle or self._updates_when_idle:
-            await self._update(fills)
+        self._pending_fills += fills
+        if self._unconfirmed is not None:
+            await self._confirm(self._unconfirmed)
+        if self._pending_fills or not self.is_idle or self._updates_when_idle:
+            await self._update()
         if self._orders:
             await self._cancel_forbidden_entries(tick)
+        if self._unconfirmed is not None:
+            return
         if self._positions:
             await self._manage_position(tick)
         elif not self._orders and self._may_get_signal(tick):
             await self._look_for_entry(tick)
 
-    async def _update(self, fills: Sequence[Fill]) -> None:
+    async def _confirm(self, request: OrderRequest) -> None:
+        """Repeat a request. The broker recognizes its key, so it can never become two orders."""
+        order = await self._submit(request)
+        expires_at = request.risk_decision.expires_at
+        if order is None or request.reduce_only or order.is_terminal or expires_at is None:
+            return
+        if order.created_at > expires_at:
+            # Only the repetition arrived, too late for the approval it is based on.
+            await self._cancel(order.order_id)
+
+    async def _update(self) -> None:
         self._account = await self._broker.get_account()
         self._positions = await self._broker.get_positions()
-        self._risk.update(self._account, self._positions, fills)
+        self._risk.update(self._account, self._positions, tuple(self._pending_fills))
+        self._pending_fills.clear()
         for order_id in tuple(self._orders):
             order = await self._broker.get_order(order_id)
             if order.is_terminal:
@@ -146,7 +180,7 @@ class TradingCycle:
         if signal.action.side is None or signal.signal_id == self._last_signal_id:
             return
         if not self._updates_when_idle:
-            await self._update(())
+            await self._update()
         decision = self._risk.assess_entry(
             signal,
             now=tick.timestamp,
@@ -182,7 +216,8 @@ class TradingCycle:
         if reason is None or any(o.request.reduce_only for o in self._orders.values()):
             return
         for order_id in tuple(self._orders):
-            await self._cancel(order_id)
+            if not await self._cancel(order_id):
+                return  # It filled meanwhile, so the position is no longer known.
         decision = self._risk.assess_exit(
             exit_id=f"{reason.value}:{tick.tick_id}",
             now=tick.timestamp,
@@ -237,17 +272,26 @@ class TradingCycle:
             if not order.request.reduce_only:
                 await self._cancel(order_id)
 
-    async def _cancel(self, order_id: str) -> None:
-        await self._broker.cancel_order(order_id)
+    async def _cancel(self, order_id: str) -> bool:
+        """Return whether the order was cancelled and not already finished."""
+        try:
+            await self._broker.cancel_order(order_id)
+        except OrderNotCancellableError:
+            return False  # The next update sees what it became.
         del self._orders[order_id]
+        return True
 
     async def _submit(self, request: OrderRequest) -> Order | None:
-        """Return the order, or None if the broker refused it."""
+        """Return the order, or None if the broker refused it or did not answer."""
+        self._unconfirmed = None
         try:
             order = await self._broker.submit_order(request)
         except OrderRejectedError as error:
             # Expected for an exit whose stop is already closing the position in parts.
             self._journal.on_order(error.order)
+            return None
+        except BrokerTimeoutError:
+            self._unconfirmed = request
             return None
         self._orders[order.order_id] = order
         self._journal.on_order(order)
