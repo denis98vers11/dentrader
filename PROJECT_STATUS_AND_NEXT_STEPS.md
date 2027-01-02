@@ -1,6 +1,6 @@
 # GOLD SCALPER – projektállapot és következő lépések
 
-**Frissítve:** 2027-01-02, az előrejelezhetőség vizsgálata (GOLD-029) után.
+**Frissítve:** 2027-01-02, az előrejelezhetőség ötéves vizsgálata (GOLD-029b) után.
 **Alapja:** a teljes repository, a [specifikáció](GOLD_SCALPER_MASTER_SPEC.md), a Git-történet, a Pull Requestek és a CI-eredmények.
 
 ## Rövid összefoglaló
@@ -9,7 +9,7 @@
 - **Még nincs:** betanított AI-modell és élő adatkapcsolat. A futtatható program ezért **kitalált (szimulált) árakkal** működik.
 - **Egyik stratégia sem nyereséges.** Valódi XAU/USD árakon (2026. január–szeptember) mind a 97 vizsgált változat veszített. Költségek nélkül is csak a véletlennek megfelelő eredményt adtak. Részletek: [docs/TRADING_SPEC.md](docs/TRADING_SPEC.md#result-on-real-prices).
 - **Éles kereskedés nem lehetséges:** nincs hozzá bróker-adapter, a beállítás pedig csak a `paper` módot fogadja el.
-- **Modellel sem találtunk használható jelzést.** 5 perctől 4 óráig egyik próba sem felelt meg. A scalping ezekkel az indikátorokkal a mostani költségek mellett nem működhet. Részletek: [docs/RESEARCH.md](docs/RESEARCH.md).
+- **Modellel sem találtunk használható jelzést.** 2022 januárja és 2026 szeptembere között, 5 perctől 4 óráig, 24 próbából egy sem felelt meg. Ezt az irányt lezártuk. Részletek: [docs/RESEARCH.md](docs/RESEARCH.md).
 - **A legfontosabb hiány egy olyan jelzés, amely valóban előre jelzi az árat.** Enélkül az élő adat és a próbaidőszak nem ad értelmes eredményt.
 
 *Fogalmak: a **commit** egy mentési pont. A **branch** egy külön munkaág. A **Pull Request (PR)** javaslat egy branch beolvasztására, a **merge** maga a beolvasztás. A **CI** a GitHubon automatikusan lefutó ellenőrzés.*
@@ -58,6 +58,7 @@ A specifikáció csak a GOLD-001–007 feladatot számozza. A későbbi számoka
 | GOLD-026 | Validációs eszközök | [25](https://github.com/denis98vers11/dentrader/pull/25) | Kész, valódi adaton lefutott: egyik stratégia sem felelt meg |
 | GOLD-027–028 | Rezsimfelismerés és döntési motor | [24](https://github.com/denis98vers11/dentrader/pull/24) | Kész, feltételezett előnnyel |
 | GOLD-029 | Kutatás: előre jelezhető-e az ár? | a GitHub PR-listájában | Kész: nincs a költségnél nagyobb jelzés, ezért modell nem került a rendszerbe |
+| GOLD-029b | Ugyanez 2022–2025 adatain | a GitHub PR-listájában | Kész: egyik próba sem felelt meg |
 | GOLD-030 | Újraindítás és válasz nélküli orderek kezelése | [28](https://github.com/denis98vers11/dentrader/pull/28) | Kész a szimulált brókerhez |
 | GOLD-032 | Worker, napló, kill switch parancs, API | [27](https://github.com/denis98vers11/dentrader/pull/27) | Kész szimulált árakkal, Docker nélkül |
 | GOLD-034 | Dashboard első változata | a GitHub PR-listájában | Kész, React nélkül |
@@ -92,7 +93,7 @@ A frissítéskor lefuttatva, Windowson:
 
 | Ellenőrzés | Eredmény |
 |---|---|
-| Összes teszt | ✅ 1798 sikeres, 0 hibás |
+| Összes teszt | ✅ 1800 sikeres, 0 hibás |
 | Függőségek, lint, formázás, típusok, modulhatárok | ✅ Mind sikeres |
 | CI Linuxon és Windowson | Minden PR-nél kötelező az egyesítés előtt |
 
@@ -155,12 +156,12 @@ A frissítéskor lefuttatva, Windowson:
 
 | Sorrend | Feladat | Tartalom | Akkor kész, ha |
 |---:|---|---|---|
-| 1 | **GOLD-029b** – 1–4 órás jelzés több év adatán | Ugyanaz a rögzített vizsgálat 2022–2025 áraival | Az előre rögzített feltétel teljesül, vagy lezárjuk ezt az irányt |
+| 1 | **Döntés az irányról** | Új információforrás, technikai bemutató élő árakkal, vagy lezárás | A döntésed megvan |
 | 2 | **GOLD-031** – Élő XAU/USD adat | Csak olvasó adatkapcsolat egy választott szolgáltatóhoz | Kapcsolatvesztés és újracsatlakozás tesztelve |
 | 3 | **GOLD-033** – Monitoring | Prometheus és Grafana, riasztások | A specifikáció 18. fejezetének értékei láthatók |
 | 4 | **GOLD-035** – Paper trading próbaidőszak | Folyamatos futás, napi összevetés a backtesttel | Előre rögzített elfogadási feltételek teljesülnek |
 
-**A GOLD-029b-hez 48 további havi fájl kell a HistData.com-ról, a te engedélyeddel.** A 2–4. feladatnak csak akkor van értelme, ha az 1. talál használható jelzést. 2026. október és november a végső próbára van félretéve, a kutatásban nem használható.
+**A 2–4. feladat technikailag elvégezhető, de nyereséget nem hoz, amíg nincs használható jelzés.** 2026. október és november a végső próbára van félretéve, a kutatásban nem használható.
 
 ## Hogyan értsd az időbecsléseket?
 
@@ -172,7 +173,7 @@ Viszonyítási alap a Git-történetből: a GOLD-001–019 mentései kb. 2 óra 
 
 | Rész | Állapot | Mikor? |
 |---|---|---|
-| Valódi **múltbeli** adat | Kész: 15,8 millió ár beolvasva | Elkészült |
+| Valódi **múltbeli** adat | Kész: 2022-től 2026 novemberéig beolvasva | Elkészült |
 | **Élő** adatfolyam | Nem kezdődött el, nincs kiválasztott szolgáltató | GOLD-031; becslés: kb. 0,5–1,5 óra aktív munka a szolgáltató kiválasztása után |
 
 **Ami tőled kell hozzá:** adatszolgáltató választása, szükség esetén előfizetés vagy demófiók. Az esetleges kulcsot a helyi `.env` fájlba írod, sosem a chatbe vagy a GitHubra. A kapcsolat csak árat olvas, ordert nem küld.
@@ -235,7 +236,7 @@ Félkész vagy csak helyben meglévő fejlesztés nincs. A letöltött árak csa
 - Csak paper trading. Nincs valódi bróker, éles order vagy titok a repositoryban.
 - A `GOLD_SCALPER_MASTER_SPEC.md` nem módosítható.
 - Jelentések magyarul, a végén `TEENDŐM MOST` szakasszal.
-- A fejlesztés külön jóváhagyás nélkül halad, a jelentés sorrendjében (2027-01-02-i kérésed). Az 5 órás keret 93%-ánál ezt a fájlt frissíteni kell.
+- A fejlesztés külön jóváhagyás nélkül halad, a jelentés sorrendjében (2027-01-02-i kérésed). Ezt a fájlt minden egyesített feladat után frissíteni kell.
 - A PR-folyamatot az AI önállóan kezeli: PR, sikeres CI, merge, a `main` ellenőrzése, branch törlése. Hibánál megáll és szól.
 - A repository beállításait engedély nélkül nem módosítja, a védelmi szabályokat nem kerüli meg.
 
@@ -254,14 +255,14 @@ Tartsd be a jelentés „Érvényes szabályok” részét.
 
 1. `git status` és `git pull --ff-only`: tiszta mappa, friss `main`.
 2. `gh auth status`: él-e még a GitHub-bejelentkezés.
-3. `uv sync --locked`, majd a README öt ellenőrzése. A frissítéskor 1798 teszt futott.
+3. `uv sync --locked`, majd a README öt ellenőrzése. A frissítéskor 1800 teszt futott.
 4. Nyitott PR-ek és a `main` utolsó CI-eredménye.
 
 ### Nyitott döntések
 
 | Döntés | Javaslatom | Mikor kell? |
 |---|---|---|
-| Múltbeli adat forrása | **Eldőlt:** HistData.com, 2026. január–november letöltve és beolvasva. Részletek: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Második forrás akkor kell, ha egy stratégia megfelel |
+| Múltbeli adat forrása | **Eldőlt:** HistData.com, 2022. január–2026. november letöltve és beolvasva. Részletek: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Második forrás akkor kell, ha egy stratégia megfelel |
 | Élő adat szolgáltatója | Csak akkor választani, ha egy stratégia átment a validáción; a lehetőségek a [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) fájlban | GOLD-031 előtt |
 | Többnapos veszteségkorlát | Legyen | Paper trading előtt |
 | `main` ág védelme | Bekapcsolni, kötelező `CI passed` ellenőrzéssel | Bármikor |

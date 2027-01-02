@@ -84,9 +84,14 @@ class Outcome:
             for month in np.unique(self.trades.month)
         )
 
-    def passes(self, *, least_t: float = 3.0, least_months: int = 4) -> bool:
-        """The rule was fixed before the first run. 3 allows for testing many combinations."""
-        return t_value(self.net, self.trades.day) >= least_t and self.months_won >= least_months
+    def passes(self, tested_months: int) -> bool:
+        """Three standard errors, as many combinations are tested, and two thirds of the months.
+
+        The rule was fixed before the first run.
+        """
+        return (
+            t_value(self.net, self.trades.day) >= 3.0 and self.months_won * 3 >= tested_months * 2
+        )
 
 
 FEATURES = (

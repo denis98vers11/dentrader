@@ -59,10 +59,10 @@ def search(pull: float, model: str) -> Outcome:
 def test_planted_signal_is_found_and_chance_is_not(model: str) -> None:
     found = search(0.9, model)
     assert found.correlation > 0.1
-    assert found.passes()
+    assert found.passes(4)
     chance = search(0.0, model)
     assert abs(chance.correlation) < 0.05
-    assert not chance.passes()
+    assert not chance.passes(4)
     # Without a signal a trade earns nothing and pays its costs.
     assert abs(t_value(chance.trades.gross, chance.trades.day)) < 3
     assert chance.net.mean() < chance.trades.gross.mean()
@@ -141,6 +141,6 @@ def test_passing_needs_certainty_and_most_months() -> None:
         gross=np.tile([2.0, 3.0, 2.5, 3.5], count // 4),
         cost=np.ones(count),
     )
-    assert Outcome(correlation=0.1, trades=good).passes()
-    assert not Outcome(correlation=0.1, trades=replace(good, month=good.month % 3)).passes()
-    assert not Outcome(correlation=0.1, trades=replace(good, cost=good.cost * 2.7)).passes()
+    assert Outcome(correlation=0.1, trades=good).passes(6)
+    assert not Outcome(correlation=0.1, trades=replace(good, month=good.month % 3)).passes(6)
+    assert not Outcome(correlation=0.1, trades=replace(good, cost=good.cost * 2.7)).passes(4)

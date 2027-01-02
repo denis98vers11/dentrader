@@ -40,7 +40,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument("--first", type=_month, required=True, help="such as 2026-01")
     parser.add_argument("--last", type=_month, required=True, help="included")
     parser.add_argument("--train-months", type=int, default=3)
-    parser.add_argument("--data", type=Path, default=Path("research/datasets"))
+    parser.add_argument(
+        "--data", type=Path, nargs="+", default=[Path("research/datasets")], help="folders"
+    )
     parser.add_argument("--output", type=Path, help="also write the report to this new file")
     options = parser.parse_args(arguments)
     try:
@@ -63,12 +65,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
     return 0
 
 
-def _research(data: Path, months: Sequence[date], train_months: int) -> list[str]:
+def _research(folders: Sequence[Path], months: Sequence[date], train_months: int) -> list[str]:
     settings = load_settings()
-    store = ParquetBarStore(data)
+    stores = [ParquetBarStore(folder) for folder in folders]
     starts = [session_start(month) for month in months]
-    bars = _load(store, settings.symbol, Timeframe.M5, starts[0], starts[-1])
-    minutes = _load(store, settings.symbol, Timeframe.M1, starts[0], starts[-1])
+    bars = _load(stores, settings.symbol, Timeframe.M5, starts[0], starts[-1])
+    minutes = _load(stores, settings.symbol, Timeframe.M1, starts[0], starts[-1])
     costs = settings.execution_costs
     edges = [int(start.timestamp()) for start in starts]
     lines = [f"# Predictability from {months[0]:%Y-%m} to {months[-2]:%Y-%m}", ""]
@@ -112,7 +114,7 @@ def _cells(outcome: Outcome, months: int) -> str:
         f"| {trades.gross.mean():.2f} | {t_value(trades.gross, trades.day):.1f} "
         f"| {trades.cost.mean():.2f} "
         f"| {outcome.net.mean():.2f} | {t_value(outcome.net, trades.day):.1f} "
-        f"| {outcome.months_won} of {months} | {'**yes**' if outcome.passes() else 'no'}"
+        f"| {outcome.months_won} of {months} | {'**yes**' if outcome.passes(months) else 'no'}"
     )
 
 
@@ -125,13 +127,18 @@ def _size(horizon: int, samples: Samples, start: int) -> str:
 
 
 def _load(
-    store: ParquetBarStore, symbol: str, timeframe: Timeframe, start: datetime, end: datetime
+    stores: Sequence[ParquetBarStore],
+    symbol: str,
+    timeframe: Timeframe,
+    start: datetime,
+    end: datetime,
 ) -> Candles:
-    bars = list(store.read(symbol, timeframe, start, end))
+    bars = [bar for store in stores for bar in store.read(symbol, timeframe, start, end)]
     if not bars:
         raise ValueError("there are no candles in this period; import ticks first")
     for earlier, later in pairwise(bars):
-        assert earlier.candle.open_time < later.candle.open_time
+        if earlier.candle.open_time >= later.candle.open_time:
+            raise ValueError("the folders must be in time order without overlap")
     values = np.array([_numbers(bar) for bar in bars], np.float64)
     return Candles(
         closed_at=np.array([int(bar.candle.close_time.timestamp()) for bar in bars], np.int64),
