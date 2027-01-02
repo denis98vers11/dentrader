@@ -4,7 +4,6 @@ A strategy only proposes. It keeps no state, so the same snapshot always gives t
 """
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
@@ -145,6 +144,8 @@ class Strategy(ABC):
                 (view, setup)
                 for side in Side
                 if (setup := self.find_setup(view := View(side, snapshot, now, before)))
+                # Also proves that the early exit can be judged once the trade is open.
+                and not self.is_invalid(view)
             ]
             if not setups:
                 return self._no_trade(snapshot, "NO_SETUP")
@@ -235,7 +236,3 @@ def known(value: float | None) -> float:
     if value is None:
         raise NotWarmError
     return value
-
-
-StrategyFactory = Callable[[Decimal], Strategy]
-"""Creates a strategy with its default parameters for a tick size."""

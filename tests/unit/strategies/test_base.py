@@ -111,8 +111,20 @@ def test_contradictory_setups_are_refused() -> None:
         def find_setup(self, view: View) -> Setup | None:
             return Setup(score=1.0, reason="ALWAYS")
 
+        def is_invalid(self, view: View) -> bool:
+            return False
+
     result = Both(StrategyParameters(), D("0.01")).evaluate(snapshot())
     assert result.reason_codes == ("CONTRADICTORY_SETUPS",)
+
+
+def test_setup_that_has_already_failed_is_not_traded() -> None:
+    class Failed(CloseMoved):
+        def is_invalid(self, view: View) -> bool:
+            return True
+
+    result = Failed(StrategyParameters(), D("0.01")).evaluate(snapshot())
+    assert result.reason_codes == ("NO_SETUP",)
 
 
 def test_one_candle_gives_one_signal_id() -> None:

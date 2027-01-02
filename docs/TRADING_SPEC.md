@@ -24,6 +24,26 @@ import anything that creates orders or risk decisions.
 Buying and selling always use mirrored rules. If both apply at once, there is no trade. All numbers are
 starting points that no test on real data has confirmed.
 
+## Strategies
+
+All rules are written for a buy on 1-minute candles; a sell is the mirror image. "Before" is the
+previous candle. A setup whose early exit already applies is not traded.
+
+| Strategy | Entry | Target | Early exit | Regimes |
+|---|---|---|---|---|
+| `ema-momentum` | EMA 9 crosses above EMA 20, RSI 50 to 70, MACD histogram above 0, 5m close above its EMA 20 | 1.5 x stop | EMA 9 below EMA 20 | Trending |
+| `ema-pullback` | EMA 9 > 20 > 50; the candle before closed at or below EMA 9; now a higher close above it with a body of at least 50%; 5m close above its EMA 20 | 1.5 x stop | Close below EMA 50 | Trending |
+| `vwap-mean-reversion` | Close 2 to 5 ATR below VWAP and higher than before, RSI before at most 40 | VWAP | More than 5 ATR below VWAP | Ranging, low volatility |
+| `bollinger-mean-reversion` | Closed below the lower band before, now back inside | Middle band | Close below the lower band | Ranging, low volatility |
+| `rsi-reversal` | RSI rises from below 30 to 30 or more | 1.5 x stop | RSI below 25 | Ranging, low volatility |
+| `squeeze-breakout` (Breakout) | Bands before at most 3.5 ATR wide; close above the upper band before, body at least 60% | 1.5 x stop | Close below the middle band | Breakout, low volatility |
+| `atr-volatility-expansion` | Close at least 1.5 ATR higher than before, body at least 60% | 1.5 x stop | Close below EMA 9 | Breakout, high volatility |
+| `donchian-breakout` | First close above the highest high of the 20 candles before it, 5m close above its EMA 20 | 1.5 x stop | Close below the middle of the channel | Breakout, trending |
+
+Code: [`trend.py`](../core/strategies/trend.py), [`reversion.py`](../core/strategies/reversion.py),
+[`breakout.py`](../core/strategies/breakout.py). Nothing checks the regimes until the Decision Engine
+exists. **No strategy has been tested on real data, so none is known to be profitable.**
+
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).
 
 Open question: priority between overlapping regimes (for example trending and high volatility).
