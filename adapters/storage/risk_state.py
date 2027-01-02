@@ -1,12 +1,12 @@
 """The risk state in one local JSON file, for one process at a time."""
 
 import json
-import os
 from datetime import datetime
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from adapters.storage.files import read_amount as _amount
+from adapters.storage.files import write_json
 from core.domain.enums import Side
 from core.domain.portfolio import OpenTrade
 from core.domain.risk import KillSwitch, RiskState
@@ -34,14 +34,8 @@ class RiskStateFile:
             raise RiskStateError(f"{self._path.name} is damaged: {error!r}") from error
 
     def save(self, state: RiskState) -> None:
-        temporary = self._path.with_name(f"{self._path.name}.partial")
         try:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            with temporary.open("w", encoding="utf-8", newline="\n") as file:
-                json.dump(_encode(state), file, indent=2)
-                file.flush()
-                os.fsync(file.fileno())  # Otherwise a power cut could leave an empty file.
-            temporary.replace(self._path)
+            write_json(self._path, _encode(state))
         except OSError as error:
             raise RiskStateError(f"cannot write {self._path.name}: {error.strerror}") from error
 
@@ -108,10 +102,3 @@ def _decode(values: dict[str, Any]) -> RiskState:
             updated_at=datetime.fromisoformat(trade["updated_at"]),
         ),
     )
-
-
-def _amount(value: object) -> Decimal:
-    """Amounts are text, because a JSON number could already have lost digits."""
-    if not isinstance(value, str):
-        raise TypeError("amounts must be text")
-    return Decimal(value)
