@@ -46,7 +46,8 @@ Full reports: [2022 to 2025](../research/reports/2022-01_2025-12_predictability.
 [2026](../research/reports/2026-01_2026-09_predictability.md). The years 2022 to 2025 were examined second, with
 the same models, settings and rule, to settle the open question at four hours.
 
-- **Up to one hour there is a weak effect that is probably real, but the costs are at least twice as large.**
+- **Up to one hour there is a weak effect that is probably real. In the 45 months the costs were at least
+  2.5 times as large.**
   Slippage and commission alone, 0.27 USD, use up nearly all of it, even without any spread.
 - **The profit at four hours in 2026 was luck.** With far more data it is a loss.
 - No model is added to the Decision Engine, because none is better than not trading.
