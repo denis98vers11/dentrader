@@ -68,6 +68,8 @@ class PaperBroker:
         self._connected = False
         self._quote: MarketTick | None = None
         self._orders: dict[str, Order] = {}
+        self._open_ids: dict[str, None] = {}
+        """Orders that can still change, oldest first, so that a tick need not visit every order."""
         self._order_ids_by_key: dict[str, str] = {}
         self._fills: list[Fill] = []
         self._position: Position | None = None
@@ -173,7 +175,14 @@ class PaperBroker:
             raise OrderNotFoundError(order_id) from None
 
     def _open_orders(self) -> list[Order]:
-        return [order for order in self._orders.values() if not order.is_terminal]
+        return [self._orders[order_id] for order_id in self._open_ids]
+
+    def _store(self, order: Order) -> None:
+        self._orders[order.order_id] = order
+        if order.is_terminal:
+            self._open_ids.pop(order.order_id, None)
+        else:
+            self._open_ids[order.order_id] = None
 
     def _has_arrived(self, order: Order) -> bool:
         return self._now > order.created_at and self._now >= order.created_at + self._costs.latency
@@ -220,7 +229,7 @@ class PaperBroker:
             updated_at=created_at,
             rejection_reason=reason,
         )
-        self._orders[order.order_id] = order
+        self._store(order)
         self._order_ids_by_key[request.idempotency_key] = order.order_id
         return order
 
@@ -301,7 +310,7 @@ class PaperBroker:
 
     def _cancel(self, order: Order) -> Order:
         cancelled = order.transition_to(OrderStatus.CANCELLED, at=max(self._now, order.updated_at))
-        self._orders[order.order_id] = cancelled
+        self._store(cancelled)
         return cancelled
 
     def _fillable(self, remaining: Decimal, tick: MarketTick) -> Decimal:
@@ -314,13 +323,15 @@ class PaperBroker:
         request = order.request
         price = self._order_price(request.side, tick)
         filled = order.filled_quantity + quantity
-        self._orders[order.order_id] = order.transition_to(
-            OrderStatus.FILLED if filled == request.quantity else OrderStatus.PARTIALLY_FILLED,
-            at=tick.timestamp,
-            filled_quantity=filled,
-            average_fill_price=_average(
-                order.average_fill_price, order.filled_quantity, price, quantity
-            ),
+        self._store(
+            order.transition_to(
+                OrderStatus.FILLED if filled == request.quantity else OrderStatus.PARTIALLY_FILLED,
+                at=tick.timestamp,
+                filled_quantity=filled,
+                average_fill_price=_average(
+                    order.average_fill_price, order.filled_quantity, price, quantity
+                ),
+            )
         )
         if request.reduce_only:
             self._reduce_position(quantity, price)

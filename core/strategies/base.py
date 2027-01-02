@@ -118,6 +118,11 @@ class Strategy(ABC):
         self._common = parameters
         self._tick_size = tick_size
 
+    @property
+    def signal_window(self) -> timedelta:
+        """How long after a candle closes evaluate can still propose a trade."""
+        return self._common.signal_window
+
     @abstractmethod
     def find_setup(self, view: View) -> Setup | None:
         """Return why to enter in the direction of the view, or None."""

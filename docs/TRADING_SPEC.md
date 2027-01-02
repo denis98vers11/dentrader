@@ -44,6 +44,24 @@ Code: [`trend.py`](../core/strategies/trend.py), [`reversion.py`](../core/strate
 [`breakout.py`](../core/strategies/breakout.py). Nothing checks the regimes until the Decision Engine
 exists. **No strategy has been tested on real data, so none is known to be profitable.**
 
+## From signal to trade
+
+Code: [`core/execution/cycle.py`](../core/execution/cycle.py). Backtests and paper trading share this
+code. At each tick it reads the account, updates the risk state, cancels entries that are no longer
+allowed, and then either manages the position or looks for an entry.
+
+- One signal leads to at most one order, and one position is open at a time.
+- A position is closed at its maximum holding time, when the idea has failed, and half of
+  `ENTRY_CUTOFF_MINUTES` before the market closes, so none is held through a closure.
+- If the planned holding time is unknown, for example after a restart, the position is closed at once.
+
+## Backtest
+
+Code: [`backtesting/engine/backtest.py`](../backtesting/engine/backtest.py). It replays recorded ticks
+through the same Risk Engine, cycle and paper broker. All
+[limits of the paper broker](API_CONTRACTS.md#paper-broker) apply. Equity and drawdown include the
+open position at every tick.
+
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).
 
 Open question: priority between overlapping regimes (for example trending and high volatility).
