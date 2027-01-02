@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gold Scalper – paper trading</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Gold Scalper</h1>
+    <p id="mode">Paper trading, valódi pénz nélkül</p>
+    <p id="worker" class="state" role="status">Betöltés…</p>
+  </header>
+  <p id="simulated" class="notice" hidden>Az árak szimuláltak. Az eredmény semmit sem mond a valódi piacról.</p>
+
+  <main>
+    <section class="tiles" aria-label="Összefoglaló">
+      <div><h2>Számlaérték</h2><p id="equity" class="value">–</p><p id="unrealized" class="note"></p></div>
+      <div><h2>Mai eredmény</h2><p id="today" class="value">–</p><p id="limit" class="note"></p></div>
+      <div><h2>XAU/USD</h2><p id="price" class="value">–</p><p id="spread" class="note"></p></div>
+      <div><h2>Piaci állapot</h2><p id="regime" class="value">–</p><p id="feed" class="note"></p></div>
+    </section>
+
+    <section class="charts">
+      <figure><figcaption>Ár (bid, USD)</figcaption><div id="price-chart" class="chart"></div></figure>
+      <figure><figcaption>Számlaérték (USD)</figcaption><div id="equity-chart" class="chart"></div></figure>
+    </section>
+
+    <section class="columns">
+      <div>
+        <h2>Nyitott pozíció</h2>
+        <dl id="position"></dl>
+      </div>
+      <div>
+        <h2>Kockázat</h2>
+        <dl id="risk"></dl>
+        <form id="kill">
+          <label for="reason">Új nyitások leállítása (kill switch)</label>
+          <div>
+            <input id="reason" required maxlength="200" placeholder="Indok" autocomplete="off">
+            <button>Leállítás</button>
+          </div>
+          <p id="kill-answer" class="note" role="status">A nyitott pozíció stop-lossa megmarad. Újraengedni csak paranccsal lehet.</p>
+        </form>
+      </div>
+    </section>
+
+    <section>
+      <h2>Utolsó döntések</h2>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Idő (UTC)</th><th>Esemény</th><th>Stratégia</th><th>Döntés</th><th>Indok</th></tr></thead>
+          <tbody id="events"></tbody>
+        </table>
+      </div>
+      <label class="check"><input type="checkbox" id="all"> A „nincs kereskedés” döntések is</label>
+    </section>
+
+    <details>
+      <summary>A grafikonok adatai táblázatban</summary>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Idő (UTC)</th><th class="number">Ár</th><th class="number">Számlaérték</th></tr></thead>
+          <tbody id="history"></tbody>
+        </table>
+      </div>
+    </details>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -5,13 +5,15 @@ uv run python -m apps.api.main
 
 import argparse
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
 import uvicorn
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, StringConstraints
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -19,6 +21,7 @@ from adapters.storage.commands import Command, CommandFolder, CommandKind
 from adapters.storage.journal import read_events
 from apps.folders import DEFAULT, RuntimeFolder
 
+_STATIC = Path(__file__).parent / "static"
 _SILENT_AFTER = timedelta(seconds=10)
 
 
@@ -30,6 +33,23 @@ def create_app(folder: RuntimeFolder) -> FastAPI:
     app = FastAPI(title="Gold Scalper (paper trading)")
     # Other websites open in the same browser must not reach this, even by renaming their server.
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
+
+    app.mount("/static", StaticFiles(directory=_STATIC), name="static")
+
+    @app.middleware("http")
+    async def protect(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        response = await call_next(request)
+        # Nothing from elsewhere is loaded, and no other page can show this one in a frame.
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src data:; frame-ancestors 'none'"
+        )
+        return response
+
+    @app.get("/", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(_STATIC / "index.html")
 
     @app.get("/api/status")
     def status() -> dict[str, Any]:
