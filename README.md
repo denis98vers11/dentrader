@@ -42,7 +42,14 @@ uv run python -m scripts.import_ticks ticks.csv --source provider-name
 ```
 
 The file format is described in [docs/MARKET_DATA.md](docs/MARKET_DATA.md), and the indicators in
-[docs/FEATURES.md](docs/FEATURES.md). To measure speed on your computer:
+[docs/FEATURES.md](docs/FEATURES.md). Then backtest the strategies, as
+described in [docs/TRADING_SPEC.md](docs/TRADING_SPEC.md#backtest):
+
+```powershell
+uv run python -m scripts.run_backtest --output report.md
+```
+
+To measure speed on your computer:
 
 ```powershell
 uv run python -m scripts.benchmark_market_data
