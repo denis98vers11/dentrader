@@ -62,6 +62,25 @@ through the same Risk Engine, cycle and paper broker. All
 [limits of the paper broker](API_CONTRACTS.md#paper-broker) apply. Equity and drawdown include the
 open position at every tick.
 
+```powershell
+uv run python -m scripts.run_backtest --output report.md
+```
+
+This needs [imported ticks](MARKET_DATA.md#tick-files). Each strategy gets its own account. Useful
+options: `--strategy`, `--balance`, `--start`, `--end`, and `--workers` to run several at once.
+
+| Figure | Definition |
+|---|---|
+| Net profit, expectancy | Sum and average of the trade results after all costs |
+| Profit factor | Sum of wins divided by the sum of losses |
+| Win rate | Share of trades above zero; break-even is not a win |
+| Maximum drawdown | Largest fall from an earlier peak of the equity, in USD and as a share of the peak |
+| Sharpe | Mean daily return over its sample standard deviation, x the square root of 252, risk-free rate 0 |
+| Sortino | The same, but divided by the root mean square of the falls over all days |
+
+Every report names its limits and warns below 100 trades or 60 days. **Do not choose a strategy or
+parameters by these reports alone.** Separate validation data and walk-forward tests come first.
+
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).
 
 Open question: priority between overlapping regimes (for example trending and high volatility).
