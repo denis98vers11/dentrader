@@ -63,6 +63,8 @@ A time counts as wrongly in the future in three cases:
 - The first tick of a file is not compared with earlier files, so a wrong unit or instrument is not
   noticed. Ticks keep the suspect marks of the settings used when they were imported.
 
+Where to get real files, and how to convert them: [DATA_SOURCES.md](DATA_SOURCES.md).
+
 To import a file into `research/datasets`, which Git ignores, and rebuild all candles:
 
 ```powershell
