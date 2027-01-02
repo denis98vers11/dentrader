@@ -260,8 +260,8 @@ Tartsd be a jelentés „Érvényes szabályok” részét.
 
 | Döntés | Javaslatom | Mikor kell? |
 |---|---|---|
-| Múltbeli adat forrása | Bid/ask tickadat, lehetőleg több évről | Most ez a legsürgősebb |
-| Élő adat szolgáltatója | Összehasonlítás után választani | GOLD-031 előtt |
+| Múltbeli adat forrása | **HistData.com**, ingyenes; összehasonlítás: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md). Az átalakító kész, a letöltés még nem történt meg | Most ez a legsürgősebb |
+| Élő adat szolgáltatója | Csak akkor választani, ha egy stratégia átment a validáción; a lehetőségek a [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) fájlban | GOLD-031 előtt |
 | Többnapos veszteségkorlát | Legyen | Paper trading előtt |
 | `main` ág védelme | Bekapcsolni, kötelező `CI passed` ellenőrzéssel | Bármikor |
 
