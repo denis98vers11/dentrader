@@ -8,7 +8,7 @@ import pytest
 
 from backtesting.reports.markdown import write_report
 from core.market_data.sessions import is_market_open
-from scripts import compare_strategies, import_ticks, run_backtest, validate_strategy
+from scripts import compare_strategies, find_signal, import_ticks, run_backtest, validate_strategy
 from tests.integration.test_strategies_on_ticks import market
 from tests.unit.backtesting.test_backtest import Scripted, prices, run
 
@@ -119,4 +119,19 @@ def test_comparison_of_months(data: Path, capsys: pytest.CaptureFixture[str]) ->
     assert "at least one tick" in capsys.readouterr().err
     Path("old.md").write_text("old", encoding="utf-8")
     assert compare_strategies.main([*arguments, "--output", "old.md"]) == 1
+    assert Path("old.md").read_text(encoding="utf-8") == "old"
+
+
+def test_search_keeps_the_holdout_and_old_reports(
+    data: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    arguments = ["--data", str(data), "--first", "2026-01", "--last"]
+    assert find_signal.main([*arguments, "2026-10"]) == 1
+    assert "kept for the final check" in capsys.readouterr().err
+    assert find_signal.main([*arguments, "2026-03"]) == 1
+    assert "a later month" in capsys.readouterr().err
+    assert find_signal.main([*arguments, "2026-09"]) == 1
+    assert "no candles" in capsys.readouterr().err
+    Path("old.md").write_text("old", encoding="utf-8")
+    assert find_signal.main([*arguments, "2026-09", "--output", "old.md"]) == 1
     assert Path("old.md").read_text(encoding="utf-8") == "old"
