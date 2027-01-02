@@ -1,13 +1,13 @@
 # GOLD SCALPER – projektállapot és következő lépések
 
-**Frissítve:** 2027-01-02, az előrejelezhetőség ötéves vizsgálata (GOLD-029b) után.
+**Frissítve:** 2027-01-02, a stratégiák négyéves vizsgálata (GOLD-026b) után.
 **Alapja:** a teljes repository, a [specifikáció](GOLD_SCALPER_MASTER_SPEC.md), a Git-történet, a Pull Requestek és a CI-eredmények.
 
 ## Rövid összefoglaló
 
 - **Kész:** adatbeolvasás, indikátorok, nyolc stratégia, rezsimfelismerés, szabályalapú döntési motor, kockázatkezelés, szimulált bróker, backtest, validáció, futtatható program és egyszerű Dashboard.
 - **Még nincs:** betanított AI-modell és élő adatkapcsolat. A futtatható program ezért **kitalált (szimulált) árakkal** működik.
-- **Egyik stratégia sem nyereséges.** Valódi XAU/USD árakon (2026. január–szeptember) mind a 97 vizsgált változat veszített. Költségek nélkül is csak a véletlennek megfelelő eredményt adtak. Részletek: [docs/TRADING_SPEC.md](docs/TRADING_SPEC.md#result-on-real-prices).
+- **Egyik stratégia sem nyereséges.** Valódi XAU/USD árakon mind a 97 vizsgált változat veszített, 2022–2025-ben minden évben, és 2026 első kilenc hónapjában is. A veszteség nagyjából a költség: a jelzések érdemben nem jelzik előre az árat. Részletek: [docs/TRADING_SPEC.md](docs/TRADING_SPEC.md#result-on-real-prices).
 - **Éles kereskedés nem lehetséges:** nincs hozzá bróker-adapter, a beállítás pedig csak a `paper` módot fogadja el.
 - **Modellel sem találtunk használható jelzést.** 2022 januárja és 2026 szeptembere között, 5 perctől 4 óráig, 24 próbából egy sem felelt meg. Ezt az irányt lezártuk. Részletek: [docs/RESEARCH.md](docs/RESEARCH.md).
 - **A legfontosabb hiány egy olyan jelzés, amely valóban előre jelzi az árat.** Enélkül az élő adat és a próbaidőszak nem ad értelmes eredményt.
@@ -56,6 +56,7 @@ A specifikáció csak a GOLD-001–007 feladatot számozza. A későbbi számoka
 | GOLD-024 | Kereskedési ciklus és backtest motor | [22](https://github.com/denis98vers11/dentrader/pull/22) | Kész |
 | GOLD-025 | Mutatók és riport | [23](https://github.com/denis98vers11/dentrader/pull/23) | Kész |
 | GOLD-026 | Validációs eszközök | [25](https://github.com/denis98vers11/dentrader/pull/25) | Kész, valódi adaton lefutott: egyik stratégia sem felelt meg |
+| GOLD-026b | A 97 változat vizsgálata 2022–2025 adatain | a GitHub PR-listájában | Kész: egyik sem felelt meg |
 | GOLD-027–028 | Rezsimfelismerés és döntési motor | [24](https://github.com/denis98vers11/dentrader/pull/24) | Kész, feltételezett előnnyel |
 | GOLD-029 | Kutatás: előre jelezhető-e az ár? | a GitHub PR-listájában | Kész: nincs a költségnél nagyobb jelzés, ezért modell nem került a rendszerbe |
 | GOLD-029b | Ugyanez 2022–2025 adatain | a GitHub PR-listájában | Kész: egyik próba sem felelt meg |
@@ -139,6 +140,7 @@ A frissítéskor lefuttatva, Windowson:
 
 | Téma | Mit jelent? | Mikor kell rendezni? |
 |---|---|---|
+| Spread-korlát | A stratégiák csak legfeljebb 0,50 USD spreadnél lépnek be. Ez 2022–2024-ben a percek 96–99%-a, 2025-ben 18%, 2026-ban csak 6,6% volt | Élő árak használata előtt |
 | Feltételezett előny | A döntési motor becslése nem bizonyított | Validált modell vagy backtest után |
 | Többnapos veszteségkorlát | Nincs | A paper trading előtt |
 | Helyőrző értékek | A jutalék, csúszás, késleltetés, margin és lotméret nincs brókerhez igazítva | Az első komoly backtest előtt |
@@ -270,9 +272,9 @@ Tartsd be a jelentés „Érvényes szabályok” részét.
 ## TEENDŐM MOST
 
 1. **Kipróbálás, ha szeretnéd:** a lépések a [docs/OPERATIONS.md](docs/OPERATIONS.md) fájlban vannak. Az árak kitaláltak, az eredmény semmit sem mond a nyereségességről.
-2. **Kézi teendő:** egy dolog viszi előre a projektet: **valódi múltbeli XAU/USD bid/ask tickadat**, legalább 6–12 hónapról. A formátum a [docs/MARKET_DATA.md](docs/MARKET_DATA.md) fájlban van. Ha csak más formátumú fájlt találsz, az is jó, megírom hozzá az átalakítást.
+2. **Kézi teendő:** nincs. A múltbeli árak már be vannak olvasva.
 3. **Helyi `.env` fájl:** ha készítettél ilyet, másold át bele a `MAX_ENTRY_DEVIATION=0.30` sort az `.env.example` fájlból.
 4. **Pull Request, GitHub-jóváhagyás, parancs vagy teszt:** nincs teendőd.
-5. **Döntés:** később szükség lesz egy élő adatszolgáltatóra.
+5. **Döntés:** merre menjen tovább a projekt? Lehetőségek: lezárás, új információforrás keresése, vagy technikai bemutató élő árakkal.
 
 **Nem sürgős, de fontos:** kérj meg egy fejlesztőt a kockázati és végrehajtási kód átnézésére: [PR 14](https://github.com/denis98vers11/dentrader/pull/14), [PR 18](https://github.com/denis98vers11/dentrader/pull/18) és [PR 22](https://github.com/denis98vers11/dentrader/pull/22).

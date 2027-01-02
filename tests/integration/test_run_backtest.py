@@ -1,5 +1,6 @@
 """From a tick file to a backtest report, with the commands a user would run."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 from pathlib import Path
@@ -108,15 +109,22 @@ def test_validation_command(data: Path, capsys: pytest.CaptureFixture[str]) -> N
 
 
 def test_comparison_of_months(data: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    january = compare_strategies.run_month(data, date(2027, 1, 1))
+    january = compare_strategies.run_month([data], date(2027, 1, 1))
     assert len(january) == 97  # 8 strategies with 12 variants each, and the decision engine
     months = [date(2027, 1, 1), date(2027, 2, 1)]
     report = "\n".join(compare_strategies.write_report(months, [january, january], 1, 1))
     assert "tested on 2027-02 to 2027-02" in report
     assert "| donchian-breakout: stop 1.5 ATR, reward 1.5, 10 min |" in report
+    heavy = {
+        name: replace(result, daily_equity=((date(2027, 1, 4), D(100)), (date(2027, 1, 5), D(100))))
+        for name, result in january.items()
+    }  # two such months lose more than one account holds
+    assert compare_strategies.write_report(months, [heavy, heavy], 1, 1)
     arguments = ["--data", str(data), "--first", "2027-01", "--last", "2027-02", "--workers", "1"]
     assert compare_strategies.main(arguments) == 1  # February has no ticks
     assert "at least one tick" in capsys.readouterr().err
+    with pytest.raises(ValueError, match="without overlap"):
+        compare_strategies.run_month([data, data], date(2027, 1, 1))
     Path("old.md").write_text("old", encoding="utf-8")
     assert compare_strategies.main([*arguments, "--output", "old.md"]) == 1
     assert Path("old.md").read_text(encoding="utf-8") == "old"
