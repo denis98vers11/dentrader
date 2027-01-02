@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import UTC, date, datetime, time
 from decimal import Decimal, InvalidOperation
 from functools import partial
+from multiprocessing import get_context
 from pathlib import Path
 
 from adapters.storage.parquet import ParquetTickStore
@@ -85,7 +86,9 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     try:
         if options.workers > 1:
-            with ProcessPoolExecutor(options.workers) as pool:
+            # Forking, the Linux default, can hang because Polars already runs threads.
+            context = get_context("spawn")
+            with ProcessPoolExecutor(options.workers, mp_context=context) as pool:
                 results = list(pool.map(run, chosen))
         else:
             results = [run(name) for name in chosen]
