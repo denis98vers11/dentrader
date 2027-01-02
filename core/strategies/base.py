@@ -15,6 +15,11 @@ from core.domain.features import MarketSnapshot, TimeframeFeatures
 from core.domain.signals import StrategyResult, TradingSignal
 from core.domain.validation import require_finite_float, require_positive
 
+TARGET_TOO_CLOSE = "TARGET_TOO_CLOSE"
+NO_VALID_LEVELS = "NO_VALID_LEVELS"
+DISTANCE_REASONS = frozenset({TARGET_TOO_CLOSE, NO_VALID_LEVELS})
+"""Refusals that depend on stop and reward. All others depend only on the market."""
+
 
 class NotWarmError(Exception):
     """An indicator does not have enough history yet."""
@@ -187,7 +192,7 @@ class Strategy(ABC):
         else:
             target = Decimal(setup.target)
         if (target - entry) * view.sign < distance * Decimal(common.minimum_reward):
-            return self._no_trade(view.snapshot, "TARGET_TOO_CLOSE")
+            return self._no_trade(view.snapshot, TARGET_TOO_CLOSE)
         # The stop is rounded away from the price and the target towards it.
         rounding = ROUND_FLOOR if is_buy else ROUND_CEILING
         stop, target = (
@@ -195,7 +200,7 @@ class Strategy(ABC):
             for price in (leave - view.sign * distance, target)
         )
         if min(stop, target) <= 0:
-            return self._no_trade(view.snapshot, "NO_VALID_LEVELS")
+            return self._no_trade(view.snapshot, NO_VALID_LEVELS)
         return StrategyResult(
             signal=self._signal(
                 view.snapshot,

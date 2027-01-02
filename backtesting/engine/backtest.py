@@ -12,7 +12,7 @@ from core.config.settings import Settings
 from core.domain.bars import Bar
 from core.domain.costs import ExecutionCosts
 from core.domain.enums import FillReason, MarketRegime, OrderStatus, Side
-from core.domain.features import MarketFeatures
+from core.domain.features import MarketFeatures, MarketSnapshot
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order
@@ -28,6 +28,7 @@ from core.market_data.validator import ValidatedTick
 from core.portfolio.trades import apply_fill
 from core.risk.engine import RiskEngine
 from core.risk.manager import RiskManager
+from core.strategies.base import DISTANCE_REASONS, Strategy
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -129,11 +130,15 @@ async def run_backtests(
     fill_model: FillModel | None = None,
     updates_when_idle: bool = False,
     warm_up_until: datetime | None = None,
+    strategies: Mapping[str, Strategy] | None = None,
 ) -> dict[str, BacktestResult]:
     """Test several proposers in one pass, each with its own account and risk state.
 
     The results are the same as from separate runs, but the ticks are read and the indicators
     calculated only once. An account that has nothing open is skipped while no signal is possible.
+
+    strategies may name, for a proposer, a strategy with the same entry rules. Several variants that
+    differ only in stop, reward and holding time can share one. Then the rules are judged only once.
     """
     features = _SharedFeatures(FeatureEngine(setup.instrument.symbol, setup.quality))
     window = max(proposer.signal_window for proposer in proposers.values())
@@ -142,6 +147,7 @@ async def run_backtests(
     day_end: datetime | None = None
     count = 0
     last: ValidatedTick | None = None
+    shared = strategies or {}
     for item in ticks:
         now = item.tick.timestamp
         if bars := features.add(item):
@@ -153,18 +159,36 @@ async def run_backtests(
                 runs[name] = await _Run.start(
                     setup, proposer, features, item, fill_model, updates_when_idle
                 )
-        needs_all = updates_when_idle or day_end is None or now >= day_end
-        needs_all = needs_all or (last_bar is not None and now - last_bar <= window)
+        # Every cycle must see each new candle.
+        needs_all = updates_when_idle or day_end is None or now >= day_end or bool(bars)
+        may_signal = last_bar is not None and now - last_bar <= window
+        judged: dict[Strategy, bool] = {}
         if day_end is None or now >= day_end:
             day_end = session_at(now).end
-        for run in runs.values():
-            if needs_all or not run.is_idle:
-                await run.step(item)
+        for name, run in runs.items():
+            if not needs_all and run.is_idle:
+                if not may_signal:
+                    continue
+                if (strategy := shared.get(name)) is not None:
+                    if strategy not in judged:
+                        judged[strategy] = _has_setup(strategy, item.tick, features)
+                    if not judged[strategy]:
+                        continue
+            await run.step(item)
         count += 1
         last = item
     if last is None:
         raise ValueError("a backtest needs at least one tick")
     return {name: await run.finish(last.tick, count) for name, run in runs.items()}
+
+
+def _has_setup(strategy: Strategy, tick: MarketTick, engine: FeatureEngine) -> bool:
+    """Whether the entry rules are met, even if the distances of this variant forbid the trade."""
+    features = engine.snapshot()
+    if features is None:
+        return True
+    result = strategy.evaluate(MarketSnapshot(quote=tick, features=features))
+    return result.signal.action.side is not None or result.reason_codes[0] in DISTANCE_REASONS
 
 
 class _SharedFeatures(FeatureEngine):

@@ -9,6 +9,7 @@ Holidays and early closes are not modelled. They appear as unexpected gaps.
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from enum import Enum
+from functools import lru_cache
 from zoneinfo import ZoneInfo
 
 from core.domain.errors import DomainValidationError
@@ -46,7 +47,14 @@ class Session:
 
 def session_at(moment: datetime) -> Session:
     """Return the session containing this moment. Weekend sessions exist but have no trading."""
-    local = to_utc("moment", moment).astimezone(NEW_YORK)
+    moment = to_utc("moment", moment)
+    return _session_of_hour(moment.replace(minute=0, second=0, microsecond=0))
+
+
+@lru_cache(maxsize=1024)
+def _session_of_hour(hour: datetime) -> Session:
+    """Sessions begin and end on full hours, so one answer fits the whole hour."""
+    local = hour.astimezone(NEW_YORK)
     day = local.date() if local.time() >= SESSION_START else local.date() - _ONE_DAY
     return Session(
         start=_new_york(day, SESSION_START), end=_new_york(day + _ONE_DAY, SESSION_START)

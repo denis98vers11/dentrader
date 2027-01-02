@@ -22,7 +22,7 @@ import anything that creates orders or risk decisions.
 | Confidence | A score from 0 to 1. **Not a probability**, and not calibrated |
 
 Buying and selling always use mirrored rules. If both apply at once, there is no trade. All numbers are
-starting points that no test on real data has confirmed.
+starting points. With them, no strategy was profitable on [real prices](#result-on-real-prices).
 
 ## Strategies
 
@@ -41,7 +41,8 @@ previous candle. A setup whose early exit already applies is not traded.
 | `donchian-breakout` | First close above the highest high of the 20 candles before it, 5m close above its EMA 20 | 1.5 x stop | Close below the middle of the channel | Breakout, trending |
 
 Code: [`trend.py`](../core/strategies/trend.py), [`reversion.py`](../core/strategies/reversion.py),
-[`breakout.py`](../core/strategies/breakout.py). The Decision Engine enforces the regimes. **No strategy has been tested on real data, so none is known to be profitable.**
+[`breakout.py`](../core/strategies/breakout.py). The Decision Engine enforces the regimes.
+**None was profitable on real prices**, see [the result](#result-on-real-prices).
 
 ## Market regime
 
@@ -142,20 +143,37 @@ strategy and the Decision Engine in one pass, in calendar months: choose on thre
 uv run python -m scripts.compare_strategies --first 2026-01 --last 2026-09
 ```
 
+`--data` accepts several folders in time order, such as one for each year. Each month of 2022 to 2025
+takes several minutes, so all four years need about two and a half hours.
+
 ### Result on real prices
 
-**No strategy passed. All 97 variants lost money** in January to September 2026:
-[full report](../research/reports/2026-01_2026-09_comparison.md).
+**No strategy passed. All 97 variants lost money**, both in 2022 to 2025 and in January to September
+2026. Full reports: [2022 to 2025](../research/reports/2022-01_2025-12_comparison.md),
+[2026](../research/reports/2026-01_2026-09_comparison.md).
 
-| Question | Answer |
-|---|---|
-| Would choosing on past months have worked? | No. In most months nothing had earned money before, so nothing was traded. The few choices lost |
-| Decision Engine | 943 trades, 3,802 USD lost, 4.03 per trade |
-| Is it only the cost? | No. At mid prices without any cost, the averages were -2.25 to +1.27 USD per trade, and none of the 97 differed from zero by two standard errors. The signals do not predict the price |
-| Is the simulation too strict? | The cost-free test shows no built-in loss. Even the best cost-free average is far below the cost of a trade |
+| Question | 2022 to 2025 | January to September 2026 |
+|---|---|---|
+| Would choosing on past months have worked? | No. In none of the 45 test months had any variant earned money in the three months before, so nothing was traded | No. Nothing was traded in most months, and the few choices lost |
+| Decision Engine | 11,514 trades, 64,309 USD lost, 5.59 per trade | 943 trades, 3,802 USD lost, 4.03 per trade |
+| Profitable variants | None in any of the four years. In single months 12 of 4,656 results were positive, the best by 90 USD | None |
+| Minutes within the spread limit of 0.50 USD | About 96%, 99%, 96% and 18% (2022, 2023, 2024, 2025) | 6.6% |
 
-The cost-free test was a single check on the first seven days of each month from April to September, not
-a validation. Limits: one source, one quote per second, and cost settings that belong to no broker.
+Is it only the cost? The signals add nothing that could pay for it:
+
+- **2022 to 2025:** without commission and slippage, but with the spread, the trades lost 0.35 to 0.56
+  USD per ounce, depending on the year. In samples of each year, the average spread within the limit was
+  0.33 to 0.48 USD. So the loss is about the spread itself.
+- **2026:** at mid prices without any cost, the averages were -2.25 to +1.27 USD per trade, and none of
+  the 97 differed from zero by two standard errors. This was a single check on the first seven days of
+  each month from April to September, not a validation. It ignored the spread limit.
+
+**The spread limit matters for 2026 and 2025.** The gold price rose and the spread with it, so the
+strategies could enter only in a small part of the time. The results of 2026 alone are therefore weak
+evidence. In 2022 to 2024 the limit hardly mattered.
+
+Other limits: one source, one quote per second, and cost settings that belong to no broker. The variants
+are similar to each other, so their trades are not independent.
 
 October and November 2026 are untouched. Keep them for one final check of a strategy that passes.
 

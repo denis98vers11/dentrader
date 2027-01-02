@@ -19,6 +19,7 @@ from core.domain.signals import StrategyResult
 from core.execution.cycle import Proposer
 from core.market_data.validator import TickValidator, ValidatedTick
 from core.regime.classifier import RuleBasedClassifier
+from core.strategies.base import Strategy
 from core.strategies.catalogue import all_strategies
 from tests import factories as make
 from tests.integration.paper_system import quote
@@ -256,13 +257,18 @@ def test_decision_engine_trades_only_where_the_strategy_fits() -> None:
 def test_shared_pass_equals_separate_runs() -> None:
     ticks = checked(market(3, hours=30))
     classifier = RuleBasedClassifier()
-    proposers: dict[str, Proposer] = {
-        f"{item.strategy_id} {reward}": SingleStrategy(item.with_changes(reward=reward), classifier)
-        for item in all_strategies(D("0.01"))
-        for reward in (1.0, 1.5)
-    }
+    proposers: dict[str, Proposer] = {}
+    strategies: dict[str, Strategy] = {}
+    for item in all_strategies(D("0.01")):
+        for stop, reward in ((1.0, 1.0), (1.5, 1.5), (3.0, 1.0)):
+            name = f"{item.strategy_id} {stop} {reward}"
+            variant = item.with_changes(stop_atr=stop, reward=reward)
+            proposers[name] = SingleStrategy(variant, classifier)
+            strategies[name] = item
     warm_up_until = ticks[len(ticks) // 4].tick.timestamp
-    together = asyncio.run(run_backtests(ticks, proposers, setup(), warm_up_until=warm_up_until))
+    together = asyncio.run(
+        run_backtests(ticks, proposers, setup(), warm_up_until=warm_up_until, strategies=strategies)
+    )
     assert sum(len(result.trades) for result in together.values()) > 50
     for name, proposer in proposers.items():
         alone = run_backtest(
