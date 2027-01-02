@@ -1,3 +1,4 @@
+import gzip
 from datetime import UTC, datetime
 from decimal import Decimal as D
 from pathlib import Path
@@ -30,14 +31,19 @@ def read(path: Path, **limits: object) -> CsvTickFile:
     ("row", "moment"),
     [
         (ROWS[0], datetime(2026, 1, 5, 14, 30, 0, 123000, tzinfo=UTC)),
-        (ROWS[1], datetime(2026, 7, 6, 14, 30, tzinfo=UTC)),
+        (ROWS[1], datetime(2026, 7, 6, 13, 30, tzinfo=UTC)),
+        # Between the clock changes of America and Europe.
+        ("20260327 155900000,1.1,1.2,0", datetime(2026, 3, 27, 20, 59, tzinfo=UTC)),
+        ("20260329 180000000,1.1,1.2,0", datetime(2026, 3, 29, 22, 0, tzinfo=UTC)),
+        ("20261023 165900000,1.1,1.2,0", datetime(2026, 10, 23, 20, 59, tzinfo=UTC)),
+        ("20261025 170000000,1.1,1.2,0", datetime(2026, 10, 25, 22, 0, tzinfo=UTC)),
     ],
 )
-def test_times_are_standard_time_in_winter_and_summer(
+def test_times_follow_the_european_clock_changes(
     tmp_path: Path, row: str, moment: datetime
 ) -> None:
     output = tmp_path / "ticks.csv.gz"
-    assert convert(archive(tmp_path, row), output) == 1
+    assert convert(archive(tmp_path, row), output).written == 1
     (item,) = read(output).read()
     assert item.tick.timestamp == moment
     bid, ask = row.split(",")[1:3]
@@ -57,7 +63,7 @@ def test_times_are_standard_time_in_winter_and_summer(
 def test_unreadable_row_is_rejected_by_the_import(tmp_path: Path, row: str) -> None:
     output = tmp_path / "ticks.csv.gz"
     good = [f"20260105 0930{second:02}000,2650.100,2650.450,0" for second in range(20)]
-    assert convert(archive(tmp_path, good[0], row, *good[1:]), output) == 21
+    assert convert(archive(tmp_path, good[0], row, *good[1:]), output).written == 21
     file = read(output, maximum_rejected_rows=D("0.1"))
     assert len(list(file.read())) == 20
     ((line, reason),) = file.report.examples
@@ -93,6 +99,27 @@ def test_unusable_archives_leave_nothing_behind(tmp_path: Path) -> None:
 def test_command_never_replaces_a_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = str(archive(tmp_path, *ROWS))
     assert convert_histdata.main([path]) == 0
-    assert "2 rows" in capsys.readouterr().out
+    assert "2 of 2 rows" in capsys.readouterr().out
     assert convert_histdata.main([path]) == 1
     assert "already exists" in capsys.readouterr().err
+
+
+def second(seconds: int, milliseconds: int, bid: str) -> str:
+    return f"20260706 0930{seconds:02}{milliseconds:03},{bid},2700.9,0"
+
+
+def test_last_quote_of_each_second_is_kept(tmp_path: Path) -> None:
+    rows = (second(0, 1, "1"), second(0, 900, "2"), second(1, 0, "3"), "bad", second(1, 999, "4"))
+    output = tmp_path / "ticks.csv.gz"
+    result = convert(archive(tmp_path, *rows), output, one_per_second=True)
+    assert (result.read, result.written) == (5, 3)
+    lines = gzip.decompress(output.read_bytes()).decode().splitlines()[1:]
+    assert sorted(line.split(",")[1] for line in lines) == ["", "2", "4"]
+
+
+def test_rows_up_to_a_second_late_get_the_time_before(tmp_path: Path) -> None:
+    rows = (second(5, 0, "1"), second(4, 0, "2"), second(5, 0, "3"), second(3, 0, "4"))
+    output = tmp_path / "ticks.csv.gz"
+    assert convert(archive(tmp_path, *rows), output).delayed == 1
+    lines = gzip.decompress(output.read_bytes()).decode().splitlines()[1:]
+    assert [line[17:19] for line in lines] == ["05", "05", "05", "03"]  # the last is left to import

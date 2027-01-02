@@ -12,15 +12,29 @@ Checked on 2027-01-02 on the providers' own pages. Conditions can change.
 Use HistData for a first judgement only. Its origin and completeness are not documented, and its spreads
 are not those of a later broker. A result that matters needs a second source.
 
-HistData times are Eastern Standard Time all year. After an import, "Ticks outside trading hours"
-should be close to zero; otherwise this statement is wrong for the file.
+Findings in the files of January to November 2026 (81 million quotes):
 
-Put the downloaded archives into `research/datasets`, which Git ignores. Then, for each month in order:
+- **The documented time zone is wrong.** The clock is five hours behind London, so it follows the European
+  clock changes. The daily break of the market proves it. The converter corrects this. For other years,
+  check that "Ticks outside trading hours" is close to zero after the import.
+- From June on, times have whole seconds only, and up to 0.6% of rows are one second out of order.
+- Half of all spreads were between 0.5 and 0.9 USD, far more than the 0.25 to 0.30 in our artificial data.
+- November ends on the 13th.
+- The import rejected no row of the reduced files. Two quotes were outside trading hours.
+
+`--one-per-second` keeps the last quote of each second: 16 instead of 81 million quotes. Price peaks within
+a second disappear, so stop losses and take profits can trigger less often than in reality. The delay of
+half a second before an order is filled becomes a whole second. A strategy that passes must be tested
+again with all quotes.
+
+Put the downloaded archives into `research/datasets`, which Git ignores. Then:
 
 ```powershell
-uv run python -m scripts.convert_histdata research/datasets/HISTDATA_COM_ASCII_XAUUSD_T_202610.zip
+uv run python -m scripts.convert_histdata research/datasets/HISTDATA_COM_ASCII_XAUUSD_T_202610.zip --one-per-second
 uv run python -m scripts.import_ticks research/datasets/HISTDATA_COM_ASCII_XAUUSD_T_202610.csv.gz --source histdata
 ```
+
+The import accepts several files at once, which is faster, because it rebuilds the candles only once.
 
 ## Live prices (GOLD-031)
 

@@ -133,6 +133,30 @@ The report also shows:
 - **Sensitivity:** the average trade of every variant. If neighbours differ strongly, a good one is
   probably luck.
 
-**No strategy has passed this yet, because there is no real data.**
+### All strategies at once
+
+Code: [`scripts/compare_strategies.py`](../scripts/compare_strategies.py). It tests every variant of every
+strategy and the Decision Engine in one pass, in calendar months: choose on three, test on the next.
+
+```powershell
+uv run python -m scripts.compare_strategies --first 2026-01 --last 2026-09
+```
+
+### Result on real prices
+
+**No strategy passed. All 97 variants lost money** in January to September 2026:
+[full report](../research/reports/2026-01_2026-09_comparison.md).
+
+| Question | Answer |
+|---|---|
+| Would choosing on past months have worked? | No. In most months nothing had earned money before, so nothing was traded. The few choices lost |
+| Decision Engine | 943 trades, 3,802 USD lost, 4.03 per trade |
+| Is it only the cost? | No. At mid prices without any cost, the averages were -2.25 to +1.27 USD per trade, and none of the 97 differed from zero by two standard errors. The signals do not predict the price |
+| Is the simulation too strict? | The cost-free test shows no built-in loss. Even the best cost-free average is far below the cost of a trade |
+
+The cost-free test was a single check on the first seven days of each month from April to September, not
+a validation. Limits: one source, one quote per second, and cost settings that belong to no broker.
+
+October and November 2026 are untouched. Keep them for one final check of a strategy that passes.
 
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).

@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from adapters.brokers.paper import FillModel, FullFill, LimitedFill
-from backtesting.engine.backtest import BacktestResult, BacktestSetup, run_backtest
+from backtesting.engine.backtest import BacktestResult, BacktestSetup, run_backtest, run_backtests
 from core.decision.edge import AssumedAdvantage
 from core.decision.engine import DecisionEngine, SingleStrategy
 from core.domain.enums import MarketRegime, Side, SignalAction
@@ -251,6 +251,24 @@ def test_decision_engine_trades_only_where_the_strategy_fits() -> None:
             assert record.trade.side is Side.BUY
         if record.regime is MarketRegime.TRENDING_DOWN:
             assert record.trade.side is Side.SELL
+
+
+def test_shared_pass_equals_separate_runs() -> None:
+    ticks = checked(market(3, hours=30))
+    classifier = RuleBasedClassifier()
+    proposers: dict[str, Proposer] = {
+        f"{item.strategy_id} {reward}": SingleStrategy(item.with_changes(reward=reward), classifier)
+        for item in all_strategies(D("0.01"))
+        for reward in (1.0, 1.5)
+    }
+    warm_up_until = ticks[len(ticks) // 4].tick.timestamp
+    together = asyncio.run(run_backtests(ticks, proposers, setup(), warm_up_until=warm_up_until))
+    assert sum(len(result.trades) for result in together.values()) > 50
+    for name, proposer in proposers.items():
+        alone = run_backtest(
+            ticks, proposer, setup(), updates_when_idle=True, warm_up_until=warm_up_until
+        )
+        assert together[name] == asyncio.run(alone), name
 
 
 def test_repeating_proposer_reaches_the_loss_pause() -> None:

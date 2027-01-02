@@ -15,11 +15,18 @@ from adapters.market_data.histdata import convert
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Convert HistData.com tick archives.")
     parser.add_argument("archives", type=Path, nargs="+", help="Generic ASCII tick .zip files")
+    parser.add_argument(
+        "--one-per-second", action="store_true", help="keep only the last quote of each second"
+    )
     options = parser.parse_args(arguments)
     for archive in options.archives:
         output = archive.with_name(f"{archive.stem}.csv.gz")
         try:
-            print(f"{output}: {convert(archive, output)} rows")
+            result = convert(archive, output, one_per_second=options.one_per_second)
+            print(
+                f"{output}: {result.written} of {result.read} rows, "
+                f"{result.delayed} delayed by up to a second"
+            )
         except TickFileError as error:
             print(f"Conversion failed: {error}", file=sys.stderr)
             return 1

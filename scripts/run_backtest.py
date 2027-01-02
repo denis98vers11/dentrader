@@ -111,13 +111,13 @@ def _run(
     end: datetime | None,
     name: str,
 ) -> BacktestResult:
-    proposer = _proposer(settings, name)
+    proposer = make_proposer(settings, name)
     ticks = ParquetTickStore(data).read(settings.symbol, start, end)
     setup = BacktestSetup.from_settings(settings, balance)
     return asyncio.run(run_backtest(ticks, proposer, setup))
 
 
-def _proposer(settings: Settings, name: str) -> Proposer:
+def make_proposer(settings: Settings, name: str) -> Proposer:
     strategies, classifier = all_strategies(settings.tick_size), RuleBasedClassifier()
     if name == DECISION:
         return DecisionEngine(
