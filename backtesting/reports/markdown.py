@@ -17,7 +17,9 @@ LIMITS = (
     "Stop-loss and take-profit are judged only at ticks, so a move between two ticks is unseen.",
     "How much of an order fills is a chosen model, not real market depth.",
     "There is no swap, margin call or currency conversion.",
-    "Market regimes are not checked, so a strategy also trades in markets it is not meant for.",
+    "A single strategy is tested in every market regime, even those it is not meant for. Only "
+    "`decision` checks the regime and the estimated edge.",
+    "That estimate rests on an assumed advantage, not on evidence.",
     "The parameters were not validated on separate data. A good result can be luck.",
 )
 
@@ -114,10 +116,25 @@ def _details(name: str, result: BacktestResult) -> list[str]:
         f"- Trades per day {_number(metrics.trades_per_day)}, average holding time "
         f"{'-' if holding is None else f'{holding.total_seconds() / 60:.1f} minutes'}",
         f"- Exits: {_counts(exits)}",
+        f"- Net result by regime at entry: {_by_regime(result)}",
         f"- Proposals {result.proposals}, approved {result.approvals}, "
         f"never filled {result.unfilled_entries}",
         f"- Refusal reasons: {_counts(result.refusals)}",
     ]
+
+
+def _by_regime(result: BacktestResult) -> str:
+    groups: dict[str, list[Decimal]] = {}
+    for record in result.trades:
+        name = "unknown" if record.regime is None else record.regime.value
+        groups.setdefault(name, []).append(record.trade.net_result)
+    return (
+        ", ".join(
+            f"{name} {_money(sum(values, ZERO))} ({len(values)})"
+            for name, values in sorted(groups.items())
+        )
+        or "none"
+    )
 
 
 def _counts(counter: Counter[str]) -> str:

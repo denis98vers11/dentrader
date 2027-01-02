@@ -10,7 +10,7 @@ from typing import Self
 from adapters.brokers.paper import FillModel, FullFill, PaperBroker
 from core.config.settings import Settings
 from core.domain.costs import ExecutionCosts
-from core.domain.enums import FillReason, OrderStatus, Side
+from core.domain.enums import FillReason, MarketRegime, OrderStatus, Side
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order
@@ -63,6 +63,7 @@ class TradeRecord:
     strategy_id: str
     signal_id: str
     exit_reason: str
+    regime: MarketRegime | None
     planned_loss: Decimal
     slippage: Decimal
 
@@ -283,6 +284,7 @@ class _Recorder:
                 strategy_id=result.signal.strategy_id,
                 signal_id=result.signal.signal_id,
                 exit_reason=reason,
+                regime=result.regime,
                 planned_loss=decision.maximum_loss,
                 slippage=self._slippage,
             )

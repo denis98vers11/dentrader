@@ -58,7 +58,7 @@ def test_report_on_imported_ticks(data: Path, capsys: pytest.CaptureFixture[str]
 
 
 def test_period_can_be_limited(data: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    options = ["--data", str(data), "--strategy", "ema-pullback"]
+    options = ["--data", str(data), "--strategy", "decision"]
     assert run_backtest.main([*options, "--start", "2027-01-05"]) == 0
     assert "- Period: 2027-01-05 00:00 to 2027-01-05 19:59 UTC" in capsys.readouterr().out
     assert run_backtest.main([*options, "--start", "2028-01-01"]) == 1

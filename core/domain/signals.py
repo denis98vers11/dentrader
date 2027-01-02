@@ -4,11 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 
-from core.domain.enums import Side, SignalAction
+from core.domain.enums import MarketRegime, Side, SignalAction
 from core.domain.errors import DomainValidationError
 from core.domain.validation import (
     require_confidence,
     require_enum,
+    require_finite_float,
     require_positive,
     require_text,
     to_utc,
@@ -62,11 +63,17 @@ class TradingSignal:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class StrategyResult:
-    """What a strategy returns: its proposed signal, why, and how long it may be held."""
+    """What a strategy returns: its proposed signal, why, and how long it may be held.
+
+    regime and expected_edge are added by the Decision Engine. The edge is an estimate per ounce in
+    price units after all costs, based on assumptions that have not been validated.
+    """
 
     signal: TradingSignal
     reason_codes: tuple[str, ...]
     maximum_holding_time: timedelta | None
+    regime: MarketRegime | None = None
+    expected_edge: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.signal, TradingSignal):
@@ -75,6 +82,10 @@ class StrategyResult:
             raise DomainValidationError("reason_codes must be a non-empty tuple")
         for code in self.reason_codes:
             require_text("reason code", code)
+        if self.regime is not None:
+            require_enum("regime", self.regime, MarketRegime)
+        if self.expected_edge is not None:
+            require_finite_float("expected_edge", self.expected_edge)
         if self.signal.action is SignalAction.NO_TRADE:
             if self.maximum_holding_time is not None:
                 raise DomainValidationError("a NO_TRADE result must not have a holding time")

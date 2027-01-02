@@ -10,12 +10,15 @@ import pytest
 
 from adapters.brokers.paper import FillModel, FullFill, LimitedFill
 from backtesting.engine.backtest import BacktestResult, BacktestSetup, run_backtest
-from core.domain.enums import Side, SignalAction
+from core.decision.edge import AssumedAdvantage
+from core.decision.engine import DecisionEngine, SingleStrategy
+from core.domain.enums import MarketRegime, Side, SignalAction
 from core.domain.features import MarketSnapshot
 from core.domain.market import MarketTick
 from core.domain.signals import StrategyResult
 from core.execution.cycle import Proposer
 from core.market_data.validator import TickValidator, ValidatedTick
+from core.regime.classifier import RuleBasedClassifier
 from core.strategies.catalogue import all_strategies
 from tests import factories as make
 from tests.integration.paper_system import quote
@@ -60,8 +63,8 @@ class Scripted:
             )
         )
 
-    def should_exit(self, snapshot: MarketSnapshot, side: Side) -> bool:
-        assert side is self.side
+    def should_exit(self, snapshot: MarketSnapshot, side: Side, strategy_id: str) -> bool:
+        assert (side, strategy_id) == (self.side, "test-strategy")
         return self.leave_at is not None and snapshot.quote.timestamp >= self.leave_at
 
 
@@ -212,8 +215,9 @@ def test_no_ticks_is_an_error() -> None:
 def test_totals_agree_and_idle_updates_change_nothing(fill_model: FillModel) -> None:
     ticks = checked(market(3, hours=30))
     for strategy in all_strategies(D("0.01")):
-        result = run(ticks, strategy, fill_model)
-        assert result == run(ticks, strategy, fill_model, updates_when_idle=True)
+        proposer = SingleStrategy(strategy, RuleBasedClassifier())
+        result = run(ticks, proposer, fill_model)
+        assert result == run(ticks, proposer, fill_model, updates_when_idle=True)
         assert result.kill_switch is None
         assert len(result.trades) > 5
         if not result.is_open_at_end:
@@ -223,6 +227,30 @@ def test_totals_agree_and_idle_updates_change_nothing(fill_model: FillModel) -> 
         assert [str(day) for day, _ in result.daily_equity] == ["2027-01-04", "2027-01-05"]
         assert all(item.slippage >= 0 for item in result.trades)
         assert {item.strategy_id for item in result.trades} == {strategy.strategy_id}
+
+
+def test_decision_engine_trades_only_where_the_strategy_fits() -> None:
+    strategies, costs = all_strategies(D("0.01")), make.execution_costs()
+    engine = DecisionEngine(
+        strategies=strategies,
+        classifier=RuleBasedClassifier(),
+        estimator=AssumedAdvantage(largest_advantage=0.4),  # enough to trade now and then
+        costs=costs,
+        instrument=make.instrument(),
+    )
+    records = [
+        record
+        for seed in range(4)
+        for record in run(checked(market(seed, hours=12)), engine).trades
+    ]
+    allowed = {item.strategy_id: item.regimes for item in strategies}
+    assert len({record.strategy_id for record in records}) >= 3
+    for record in records:
+        assert record.regime in allowed[record.strategy_id]
+        if record.regime is MarketRegime.TRENDING_UP:
+            assert record.trade.side is Side.BUY
+        if record.regime is MarketRegime.TRENDING_DOWN:
+            assert record.trade.side is Side.SELL
 
 
 def test_repeating_proposer_reaches_the_loss_pause() -> None:

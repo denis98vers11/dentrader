@@ -33,14 +33,16 @@ class ExitReason(str, Enum):
 
 
 class Proposer(Protocol):
-    """Proposes trades. A strategy is one; so is anything that chooses between strategies."""
+    """Proposes trades, such as the Decision Engine."""
 
     @property
     def signal_window(self) -> timedelta: ...
 
     def evaluate(self, snapshot: MarketSnapshot) -> StrategyResult: ...
 
-    def should_exit(self, snapshot: MarketSnapshot, side: Side) -> bool: ...
+    def should_exit(self, snapshot: MarketSnapshot, side: Side, strategy_id: str) -> bool:
+        """Whether the idea of this strategy, which opened the position, has failed."""
+        ...
 
 
 class Journal(Protocol):
@@ -91,7 +93,8 @@ class TradingCycle:
         """Orders that were still open when last seen."""
         self._last_candle: datetime | None = None
         self._last_signal_id = ""
-        self._holding_time: timedelta | None = None
+        self._opened_by: StrategyResult | None = None
+        """The proposal behind the latest entry order; unknown after a restart."""
 
     @property
     def account(self) -> AccountSnapshot | None:
@@ -157,7 +160,7 @@ class TradingCycle:
         if not decision.approved:
             return
         self._last_signal_id = signal.signal_id
-        self._holding_time = result.maximum_holding_time
+        self._opened_by = result
         await self._submit(
             OrderRequest(
                 idempotency_key=signal.signal_id,
@@ -207,12 +210,14 @@ class TradingCycle:
     def _reason_to_leave(self, position: Position, tick: MarketTick) -> ExitReason | None:
         now = tick.timestamp
         # After a restart the planned time is unknown, so the position is closed at once.
-        if self._holding_time is None or now - position.opened_at >= self._holding_time:
+        plan = self._opened_by
+        holding_time = None if plan is None else plan.maximum_holding_time
+        if plan is None or holding_time is None or now - position.opened_at >= holding_time:
             return ExitReason.HOLDING_TIME
         if now >= session_at(now).end - self._limits.entry_cutoff / 2:
             return ExitReason.MARKET_CLOSING
         snapshot = MarketSnapshot(quote=tick, features=self._current_features())
-        if self._proposer.should_exit(snapshot, position.side):
+        if self._proposer.should_exit(snapshot, position.side, plan.signal.strategy_id):
             return ExitReason.IDEA_FAILED
         return None
 
