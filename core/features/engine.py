@@ -34,9 +34,11 @@ class _TimeframeState:
         """Forget all indicator history, so the warm-up begins again."""
         self.indicators = TimeframeIndicators(self.timeframe)
         self.features: TimeframeFeatures | None = None
+        self.previous: TimeframeFeatures | None = None
         self.is_suspect = False
 
     def include(self, bar: Bar) -> None:
+        self.previous = self.features
         self.features = self.indicators.update(bar)
         self.is_suspect = bar.suspect
 
@@ -105,6 +107,9 @@ class FeatureEngine:
             session_vwap=self._vwap.value_at(self._time),
             timeframes=tuple(
                 state.features for state in self._states if state.features is not None
+            ),
+            previous_timeframes=tuple(
+                state.previous for state in self._states if state.previous is not None
             ),
         )
 

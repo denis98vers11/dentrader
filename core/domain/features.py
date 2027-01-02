@@ -10,6 +10,7 @@ from decimal import Decimal
 
 from core.domain.enums import FeedStatus, Timeframe
 from core.domain.errors import DomainValidationError
+from core.domain.market import MarketTick
 from core.domain.validation import (
     require_enum,
     require_finite_float,
@@ -56,6 +57,7 @@ class TimeframeFeatures:
 
     timeframe: Timeframe
     candle_close_time: datetime
+    close: float
     body_ratio: float
     upper_wick_ratio: float
     lower_wick_ratio: float
@@ -83,6 +85,9 @@ class TimeframeFeatures:
         object.__setattr__(
             self, "candle_close_time", to_utc("candle_close_time", self.candle_close_time)
         )
+        require_finite_float("close", self.close)
+        if self.close <= 0:
+            raise DomainValidationError(f"close must be positive, got {self.close}")
         for name in _RATIOS:
             value = getattr(self, name)
             require_finite_float(name, value)
@@ -112,7 +117,8 @@ class MarketFeatures:
 
     session_vwap is an approximation: spot gold has no central volume, so it is the average
     BID of the session with every tick counted once. A timeframe is absent until its first
-    candle completes.
+    candle completes. previous_timeframes holds the candle before each of those, for rules about
+    a change from one candle to the next.
     """
 
     symbol: str
@@ -122,6 +128,7 @@ class MarketFeatures:
     spread: Decimal
     session_vwap: Decimal | None
     timeframes: tuple[TimeframeFeatures, ...]
+    previous_timeframes: tuple[TimeframeFeatures, ...] = ()
 
     def __post_init__(self) -> None:
         require_text("symbol", self.symbol)
@@ -131,17 +138,23 @@ class MarketFeatures:
         require_non_negative("spread", self.spread)
         if self.session_vwap is not None:
             require_positive("session_vwap", self.session_vwap)
-        if not isinstance(self.timeframes, tuple) or not all(
-            isinstance(item, TimeframeFeatures) for item in self.timeframes
-        ):
-            raise DomainValidationError("timeframes must be a tuple of TimeframeFeatures")
-        if len({item.timeframe for item in self.timeframes}) != len(self.timeframes):
-            raise DomainValidationError("each timeframe may appear only once")
+        for name in ("timeframes", "previous_timeframes"):
+            items = getattr(self, name)
+            if not isinstance(items, tuple) or not all(
+                isinstance(item, TimeframeFeatures) for item in items
+            ):
+                raise DomainValidationError(f"{name} must be a tuple of TimeframeFeatures")
+            if len({item.timeframe for item in items}) != len(items):
+                raise DomainValidationError("each timeframe may appear only once")
         for item in self.timeframes:
             if item.candle_close_time > self.timestamp:
                 raise DomainValidationError(
                     f"{item.timeframe.value} features come from after the decision time"
                 )
+        for item in self.previous_timeframes:
+            current = self.for_timeframe(item.timeframe)
+            if current is None or item.candle_close_time >= current.candle_close_time:
+                raise DomainValidationError("previous features must precede the current ones")
 
     @property
     def is_usable(self) -> bool:
@@ -150,3 +163,27 @@ class MarketFeatures:
 
     def for_timeframe(self, timeframe: Timeframe) -> TimeframeFeatures | None:
         return next((item for item in self.timeframes if item.timeframe is timeframe), None)
+
+    def previous_for(self, timeframe: Timeframe) -> TimeframeFeatures | None:
+        return next(
+            (item for item in self.previous_timeframes if item.timeframe is timeframe), None
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MarketSnapshot:
+    """What a strategy may see: the latest quote and the features that include it."""
+
+    quote: MarketTick
+    features: MarketFeatures
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.quote, MarketTick):
+            raise DomainValidationError("quote must be a MarketTick")
+        if not isinstance(self.features, MarketFeatures):
+            raise DomainValidationError("features must be MarketFeatures")
+        quote, features = self.quote, self.features
+        if (quote.symbol, quote.tick_id) != (features.symbol, features.tick_id):
+            raise DomainValidationError("quote and features must come from the same tick")
+        if quote.timestamp > features.timestamp:
+            raise DomainValidationError("the quote must not be later than the features")

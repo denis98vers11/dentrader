@@ -184,7 +184,7 @@ async def test_partly_filled_entry_is_cancelled_when_the_feed_turns_bad() -> Non
     system = await scenario.begin()
     order = await scenario.buy()
     await scenario.move()
-    await scenario.move(spread="1.01")
+    await scenario.move("1999.29", spread="1.01")  # the ask has not moved, so this still fills
     cancelled = await system.broker.get_order(order.order_id)
     assert (cancelled.status, cancelled.filled_quantity) == (OrderStatus.CANCELLED, D("0.06"))
     await scenario.move()

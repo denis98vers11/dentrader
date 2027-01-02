@@ -80,10 +80,12 @@ def from_scratch(ticks: list[ValidatedTick], now: datetime) -> MarketFeatures:
     # A tick at the decision time proves which candles have closed by then.
     clock = ValidatedTick(make.tick(timestamp=now), suspect=False)
     timeframes: list[TimeframeFeatures] = []
+    previous: list[TimeframeFeatures] = []
     for timeframe in DEFAULT_TIMEFRAMES:
         indicators = TimeframeIndicators(timeframe)
         results = [indicators.update(bar) for bar in build_bars([*known, clock], timeframe)]
         timeframes += results[-1:]
+        previous += results[-2:-1]
     vwap = SessionVwap()
     for item in known:
         vwap.add(item.tick.timestamp, item.tick.bid)
@@ -93,6 +95,7 @@ def from_scratch(ticks: list[ValidatedTick], now: datetime) -> MarketFeatures:
         spread=known[-1].tick.spread,
         session_vwap=vwap.value_at(now),
         timeframes=tuple(timeframes),
+        previous_timeframes=tuple(previous),
     )
 
 

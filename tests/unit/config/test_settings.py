@@ -22,6 +22,7 @@ REQUIRED = {
     "MIN_STOP_DISTANCE": "1.00",
     "MAX_POSITION_LOTS": "1.00",
     "SLIPPAGE_ALLOWANCE": "0.40",
+    "MAX_ENTRY_DEVIATION": "0.30",
     "COMMISSION_PER_LOT": "7.00",
     "DECISION_VALIDITY_SECONDS": "5",
     "ENTRY_CUTOFF_MINUTES": "15",
@@ -125,6 +126,8 @@ def test_unsupported_values_fail(monkeypatch: pytest.MonkeyPatch, name: str, val
         ("MAX_POSITION_LOTS", "0.005"),  # below the minimum lot
         ("MAX_POSITION_LOTS", "1.005"),  # not a multiple of the lot step
         ("SLIPPAGE_ALLOWANCE", "0"),
+        ("MAX_ENTRY_DEVIATION", "0"),
+        ("MAX_ENTRY_DEVIATION", "0.09"),  # less than the market slippage
         ("COMMISSION_PER_LOT", "-7"),
         ("DECISION_VALIDITY_SECONDS", "5000"),  # milliseconds by mistake
         ("ENTRY_CUTOFF_MINUTES", "0"),
@@ -199,7 +202,7 @@ def test_quality_settings_become_limits() -> None:
 
 def test_risk_settings_become_limits_and_instrument() -> None:
     settings = load_settings()
-    assert settings.risk_limits == make.risk_limits()
+    assert settings.risk_limits == make.risk_limits(maximum_entry_deviation=Decimal("0.30"))
     assert settings.instrument == make.instrument()
     assert settings.margin_rate == Decimal("0.05")
 

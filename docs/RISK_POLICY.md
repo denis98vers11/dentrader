@@ -39,7 +39,7 @@ The specification leaves these open. They were decided for GOLD-018.
 Code: [`core/risk/sizing.py`](../core/risk/sizing.py).
 
 ```text
-loss per lot = (entry to stop + slippage allowance) x contract size + commission
+loss per lot = (entry to stop + slippage allowance + entry deviation) x contract size + commission
 lots         = equity x risk per trade / loss per lot, rounded down to the lot step
 ```
 
@@ -48,17 +48,17 @@ lots         = equity x risk per trade / loss per lot, rounded down to the lot s
 - **Too large:** the size is reduced to `MAX_POSITION_LOTS`.
 - **Too small:** the trade is refused. The size is never raised to the minimum lot.
 - **Margin:** the trade is refused, not reduced, if the available margin cannot cover it. The margin
-  is calculated at the current price plus the slippage allowance.
+  is calculated at the current price plus the slippage allowance and entry deviation.
 - **Stop distance:** `MIN_STOP_DISTANCE` is measured from the price at which the position would close
   now, which is the bid for a buy and the ask for a sell.
 - **Currency:** the account must use the instrument's quote currency. Conversion is not supported.
 
-**The planned loss is not a guarantee.** The real loss can be larger if:
+**The planned loss is not a guarantee.** The real loss is larger if the
+price jumps past the stop.
 
-- the price jumps past the stop, or
-- the price moves away or the spread widens between the decision and the entry fill. The stop keeps its
-  place, so each 0.10 of such a move adds 10 USD per lot. Nothing limits this move yet: a maximum
-  entry deviation must be decided for the execution engine.
+**Entry deviation:** the price can move away between the decision and the fill. An approval therefore
+has a `worst_price`, `MAX_ENTRY_DEVIATION` away from the quote. An order that could only fill at a
+worse price, slippage included, is cancelled. Exits have no such limit, as they must always fill.
 
 The slippage, commission, stop distance, maximum size and instrument values in `.env.example` are
 placeholders. **Check them against the broker's specification.**

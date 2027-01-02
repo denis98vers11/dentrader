@@ -336,6 +336,7 @@ def timeframe_features(**overrides: Any) -> TimeframeFeatures:
     values: dict[str, Any] = {
         "timeframe": Timeframe.M1,
         "candle_close_time": NOW,
+        "close": 2000.0,
         "body_ratio": 0.5,
         "upper_wick_ratio": 0.25,
         "lower_wick_ratio": 0.25,

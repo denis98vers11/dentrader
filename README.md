@@ -80,6 +80,7 @@ missing. `.env` is ignored by Git; never commit credentials.
 | `MIN_STOP_DISTANCE` | Yes | Price units (USD per ounce) |
 | `MAX_POSITION_LOTS` | Yes | Lots; at least `MIN_LOT` and a multiple of `LOT_STEP` |
 | `SLIPPAGE_ALLOWANCE` | Yes | Price units, for entry and exit together |
+| `MAX_ENTRY_DEVIATION` | Yes | Price units; an entry that would fill worse than the quote by more is cancelled. At least `PAPER_MARKET_SLIPPAGE` |
 | `COMMISSION_PER_LOT` | Yes | USD per lot for entry and exit together; may be `0` |
 | `DECISION_VALIDITY_SECONDS` | Yes | Whole seconds, up to `60` |
 | `ENTRY_CUTOFF_MINUTES` | Yes | Whole minutes without new trades before a closure, up to `240` |
