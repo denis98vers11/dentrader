@@ -11,7 +11,7 @@ from core.domain.errors import DomainValidationError
 from core.domain.features import MarketFeatures, MarketSnapshot
 from core.domain.signals import StrategyResult
 from core.regime.classifier import RegimeAssessment
-from core.strategies.base import Setup, Strategy, StrategyParameters, View
+from core.strategies.base import Setup, Strategy, View
 from tests import factories as make
 
 UP, RANGING = MarketRegime.TRENDING_UP, MarketRegime.RANGING
@@ -24,7 +24,7 @@ class Fixed(Strategy):
     regimes: ClassVar[frozenset[MarketRegime]] = frozenset({RANGING, UP})
 
     def __init__(self, name: str, side: Side | None, score: float = 1.0) -> None:
-        super().__init__(StrategyParameters(), D("0.01"))
+        super().__init__(D("0.01"))
         self.strategy_id = name  # type: ignore[misc]
         self.side, self.score = side, score
         self.has_failed = False

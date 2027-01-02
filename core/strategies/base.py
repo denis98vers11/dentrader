@@ -4,10 +4,10 @@ A strategy only proposes. It keeps no state, so the same snapshot always gives t
 """
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from core.domain.enums import MarketRegime, Side, SignalAction, Timeframe
 from core.domain.errors import DomainValidationError
@@ -113,10 +113,16 @@ class Strategy(ABC):
     """The regimes in which the rules make sense. The Decision Engine enforces them."""
     timeframe: ClassVar[Timeframe] = Timeframe.M1
 
-    def __init__(self, parameters: StrategyParameters, tick_size: Decimal) -> None:
+    def __init__(self, tick_size: Decimal, parameters: StrategyParameters | None = None) -> None:
         require_positive("tick_size", tick_size)
-        self._common = parameters
+        self._common = parameters or StrategyParameters()
         self._tick_size = tick_size
+
+    def with_changes(self, **changes: object) -> Self:
+        """Return the same strategy with some parameters changed, such as stop_atr=2.0."""
+        # replace checks the names, and the parameters check their values.
+        parameters = replace(self._common, **changes)  # type: ignore[arg-type]
+        return type(self)(self._tick_size, parameters)
 
     @property
     def signal_window(self) -> timedelta:

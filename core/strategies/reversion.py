@@ -39,7 +39,7 @@ class VwapMeanReversion(Strategy):
         self, tick_size: Decimal, parameters: VwapReversionParameters | None = None
     ) -> None:
         self._own = parameters or VwapReversionParameters()
-        super().__init__(self._own, tick_size)
+        super().__init__(tick_size, self._own)
 
     def find_setup(self, view: View) -> Setup | None:
         vwap, distance = _vwap(view), self._distance(view)
@@ -74,9 +74,6 @@ class BollingerMeanReversion(Strategy):
 
     strategy_id: ClassVar[str] = "bollinger-mean-reversion"
     regimes: ClassVar[frozenset[MarketRegime]] = _QUIET
-
-    def __init__(self, tick_size: Decimal, parameters: StrategyParameters | None = None) -> None:
-        super().__init__(parameters or StrategyParameters(), tick_size)
 
     def find_setup(self, view: View) -> Setup | None:
         now, before = view.now, view.before
@@ -122,7 +119,7 @@ class RsiReversal(Strategy):
 
     def __init__(self, tick_size: Decimal, parameters: RsiReversalParameters | None = None) -> None:
         self._own = parameters or RsiReversalParameters()
-        super().__init__(self._own, tick_size)
+        super().__init__(tick_size, self._own)
 
     def find_setup(self, view: View) -> Setup | None:
         before, now = view.rsi(view.before.rsi_14), view.rsi(view.now.rsi_14)
