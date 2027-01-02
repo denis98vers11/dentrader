@@ -151,7 +151,7 @@ uv run python -m scripts.compare_strategies --first 2026-01 --last 2026-09
 |---|---|
 | Would choosing on past months have worked? | No. In most months nothing had earned money before, so nothing was traded. The few choices lost |
 | Decision Engine | 943 trades, 3,802 USD lost, 4.03 per trade |
-| Is it only the cost? | No. At mid prices without any cost, the averages were -2.25 to +1.21 USD per trade, and none of the 97 differed from zero by two standard errors. The signals do not predict the price |
+| Is it only the cost? | No. At mid prices without any cost, the averages were -2.25 to +1.27 USD per trade, and none of the 97 differed from zero by two standard errors. The signals do not predict the price |
 | Is the simulation too strict? | The cost-free test shows no built-in loss. Even the best cost-free average is far below the cost of a trade |
 
 The cost-free test was a single check on the first seven days of each month from April to September, not
