@@ -101,13 +101,19 @@ async def run_backtest(
     *,
     fill_model: FillModel | None = None,
     updates_when_idle: bool = False,
+    warm_up_until: datetime | None = None,
 ) -> BacktestResult:
     """Replay the ticks once. The same input always gives the same result.
 
+    Ticks before warm_up_until only build the indicators. They are not part of the result.
     updates_when_idle only makes it slower; tests use it to prove that it changes nothing.
     """
     source = iter(ticks)
+    features = FeatureEngine(setup.instrument.symbol, setup.quality)
     first = next(source, None)
+    while first is not None and warm_up_until is not None and first.tick.timestamp < warm_up_until:
+        features.add(first)
+        first = next(source, None)
     if first is None:
         raise ValueError("a backtest needs at least one tick")
     broker = PaperBroker(
@@ -133,7 +139,7 @@ async def run_backtest(
     cycle = TradingCycle(
         broker=broker,
         risk=risk,
-        features=FeatureEngine(setup.instrument.symbol, setup.quality),
+        features=features,
         proposer=proposer,
         limits=setup.limits,
         journal=recorder,

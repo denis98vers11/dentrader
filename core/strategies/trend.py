@@ -29,7 +29,7 @@ class EmaMomentum(Strategy):
 
     def __init__(self, tick_size: Decimal, parameters: EmaMomentumParameters | None = None) -> None:
         self._own = parameters or EmaMomentumParameters()
-        super().__init__(self._own, tick_size)
+        super().__init__(tick_size, self._own)
 
     def find_setup(self, view: View) -> Setup | None:
         now, before = view.now, view.before
@@ -66,7 +66,7 @@ class EmaPullback(Strategy):
 
     def __init__(self, tick_size: Decimal, parameters: EmaPullbackParameters | None = None) -> None:
         self._own = parameters or EmaPullbackParameters()
-        super().__init__(self._own, tick_size)
+        super().__init__(tick_size, self._own)
 
     def find_setup(self, view: View) -> Setup | None:
         now, before = view.now, view.before

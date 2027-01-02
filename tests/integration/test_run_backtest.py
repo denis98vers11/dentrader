@@ -7,7 +7,7 @@ import pytest
 
 from backtesting.reports.markdown import write_report
 from core.market_data.sessions import is_market_open
-from scripts import import_ticks, run_backtest
+from scripts import import_ticks, run_backtest, validate_strategy
 from tests.integration.test_strategies_on_ticks import market
 from tests.unit.backtesting.test_backtest import Scripted, prices, run
 
@@ -89,3 +89,18 @@ def test_results_from_different_ticks_cannot_share_a_report() -> None:
         write_report({"a": first, "b": second}, {})
     with pytest.raises(ValueError, match="at least one"):
         write_report({}, {})
+
+
+def test_validation_command(data: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    arguments = ["donchian-breakout", "--data", str(data), "--start", "2027-01-04"]
+    arguments += ["--end", "2027-01-06", "--train-days", "1", "--test-days", "1"]
+    assert validate_strategy.main([*arguments, "--holdout-days", "1"]) == 1
+    assert "too short" in capsys.readouterr().err
+    options = [*arguments, "--holdout-days", "0", "--fewest-trades", "1", "--use-holdout"]
+    assert validate_strategy.main(options) == 1  # there is nothing to hold out
+    assert "holdout" in capsys.readouterr().err
+    assert validate_strategy.main([*options[:-1]]) == 0
+    printed = capsys.readouterr().out
+    assert "# Validation of donchian-breakout" in printed
+    assert "| stop 1.5 ATR, reward 1.5, 10 min |" in printed
+    assert "## Holdout" not in printed

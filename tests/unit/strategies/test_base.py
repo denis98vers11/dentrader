@@ -42,7 +42,7 @@ def snapshot(
 
 
 def strategy(**parameters: Any) -> CloseMoved:
-    return CloseMoved(StrategyParameters(**parameters), D("0.01"))
+    return CloseMoved(D("0.01"), StrategyParameters(**parameters))
 
 
 def levels(result: StrategyResult) -> tuple[SignalAction, D | None, D | None]:
@@ -114,7 +114,7 @@ def test_contradictory_setups_are_refused() -> None:
         def is_invalid(self, view: View) -> bool:
             return False
 
-    result = Both(StrategyParameters(), D("0.01")).evaluate(snapshot())
+    result = Both(D("0.01")).evaluate(snapshot())
     assert result.reason_codes == ("CONTRADICTORY_SETUPS",)
 
 
@@ -123,7 +123,7 @@ def test_setup_that_has_already_failed_is_not_traded() -> None:
         def is_invalid(self, view: View) -> bool:
             return True
 
-    result = Failed(StrategyParameters(), D("0.01")).evaluate(snapshot())
+    result = Failed(D("0.01")).evaluate(snapshot())
     assert result.reason_codes == ("NO_SETUP",)
 
 
@@ -157,3 +157,14 @@ def test_early_exit() -> None:
 def test_parameters_are_checked(wrong: dict[str, Any]) -> None:
     with pytest.raises(DomainValidationError):
         StrategyParameters(**wrong)
+
+
+def test_changed_parameters_leave_the_original_alone() -> None:
+    original = strategy()
+    wider = original.with_changes(stop_atr=2.0)
+    assert wider.evaluate(snapshot()).signal.stop_loss == D("1996.00")
+    assert original.evaluate(snapshot()).signal.stop_loss == D("1997.00")
+    with pytest.raises(DomainValidationError):
+        original.with_changes(stop_atr=0.0)
+    with pytest.raises(TypeError):
+        original.with_changes(unknown=1.0)

@@ -106,6 +106,30 @@ options: `--strategy` (`decision` is the Decision Engine), `--balance`, `--start
 | Sortino | The same, but divided by the root mean square of the falls over all days |
 
 Every report names its limits and warns below 100 trades or 60 days. **Do not choose a strategy or
-parameters by these reports alone.** Separate validation data and walk-forward tests come first.
+parameters by these reports alone.** Use the validation below.
+
+## Validation
+
+Code: [`backtesting/validation`](../backtesting/validation). It asks whether choosing parameters on past
+data would have worked on the days that followed:
+
+```powershell
+uv run python -m scripts.validate_strategy rsi-reversal --start 2025-01-01 --end 2026-01-01
+```
+
+1. **Training:** 12 variants of stop, reward and holding time are compared on 90 days. The best average
+   trade wins, if it is positive and the variant made at least 30 trades. Otherwise nothing is traded.
+2. **Test:** the winner trades the next 30 days. Then both periods move on by 30 days.
+3. **Holdout:** the last 60 days are not touched. `--use-holdout` uses them for one final check. Look at
+   them only once; any change after that needs new data.
+
+The report also shows:
+
+- **Luck:** the unseen trades are drawn at random 2,000 times. The range shows what other luck would
+  have given. Trades are treated as independent, so real drawdowns are likely to be larger.
+- **Sensitivity:** the average trade of every variant. If neighbours differ strongly, a good one is
+  probably luck.
+
+**No strategy has passed this yet, because there is no real data.**
 
 Market data decisions, including the VWAP session, are in [MARKET_DATA.md](MARKET_DATA.md).
