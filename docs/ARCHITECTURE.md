@@ -43,5 +43,6 @@ from the store gives identical results.
 | Risk Engine | Implemented, not yet connected to strategies or execution (GOLD-018e); see [RISK_POLICY.md](RISK_POLICY.md) |
 | Market data and features | Implemented for historical files; see [MARKET_DATA.md](MARKET_DATA.md) and [FEATURES.md](FEATURES.md) |
 | Strategies | Eight implemented, not yet tested on real data; see [TRADING_SPEC.md](TRADING_SPEC.md) |
-| Backtesting, regime, API, worker | Later sprints |
+| Trading cycle, backtest engine | Implemented; see [TRADING_SPEC.md](TRADING_SPEC.md) |
+| Regime, Decision Engine, API, worker | Later sprints |
 | Live trading | Not supported |
