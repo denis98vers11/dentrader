@@ -17,7 +17,7 @@ uv run python -m apps.worker.main --speed 60
 uv run python -m apps.api.main
 ```
 
-Stop each with Ctrl+C. `--speed 60` lets one simulated minute pass per second. The strategies need about
+Then open <http://127.0.0.1:8000> in a browser for the dashboard. Stop each program with Ctrl+C. `--speed 60` lets one simulated minute pass per second. The strategies need about
 two hours of market time before the first trade. Further options: `--help`.
 
 ## Kill switch
@@ -53,6 +53,7 @@ It listens only on this computer (`127.0.0.1:8000`) and cannot trade.
 
 | Request | Answer |
 |---|---|
+| `GET /` | The dashboard, refreshed every second |
 | `GET /api/status` | Prices, account, position, risk state and counters |
 | `GET /api/events?limit=50` | Latest journal entries, newest first |
 | `GET /health` | 200 if the worker wrote its status within 10 seconds, otherwise 503 |
