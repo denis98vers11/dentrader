@@ -34,6 +34,9 @@ class RiskDecision:
     a different trade. maximum_loss is in the account currency.
 
     reduce_only approvals may only shrink an existing position and need no stop.
+    worst_price is the worst price at which the entry may fill. None means no such protection,
+    so the loss can then exceed maximum_loss. Exits never have one, as they must always fill.
+
     An approval is valid up to and including expires_at; a rejection has none.
     """
 
@@ -49,6 +52,7 @@ class RiskDecision:
     stop_loss: Decimal | None
     expires_at: datetime | None
     reduce_only: bool = False
+    worst_price: Decimal | None = None
 
     def __post_init__(self) -> None:
         for name in ("decision_id", "signal_id", "symbol", "reason"):
@@ -61,6 +65,10 @@ class RiskDecision:
         require_non_negative("maximum_loss", self.maximum_loss)
         if self.stop_loss is not None:
             require_positive("stop_loss", self.stop_loss)
+        if self.worst_price is not None:
+            require_positive("worst_price", self.worst_price)
+            if self.reduce_only or not self.approved:
+                raise DomainValidationError("only an approved entry may have a worst_price")
         if not self.approved:
             if self.approved_quantity != ZERO or self.maximum_loss != ZERO:
                 raise DomainValidationError("a rejected decision must approve nothing")
@@ -86,8 +94,10 @@ class RiskLimits:
 
     minimum_stop_distance and slippage_allowance are in price units (USD per ounce for XAUUSD).
     The slippage allowance covers entry and exit together, as does commission_per_lot, which is
-    in the account currency. entry_cutoff is the time before a scheduled closure in which no
-    position may be opened. decision_validity applies to signals and to approvals.
+    in the account currency. maximum_entry_deviation, also in price units, is how much worse than
+    the quote an entry may fill, including its slippage; None means any price. entry_cutoff is the
+    time before a scheduled closure in which no position may be opened. decision_validity applies
+    to signals and to approvals.
     """
 
     risk_per_trade: Decimal
@@ -101,6 +111,7 @@ class RiskLimits:
     commission_per_lot: Decimal
     decision_validity: timedelta
     entry_cutoff: timedelta
+    maximum_entry_deviation: Decimal | None = None
 
     def __post_init__(self) -> None:
         for name, ceiling in (
@@ -125,6 +136,8 @@ class RiskLimits:
         for name in ("minimum_stop_distance", "maximum_lots", "slippage_allowance"):
             require_positive(name, getattr(self, name))
         require_non_negative("commission_per_lot", self.commission_per_lot)
+        if self.maximum_entry_deviation is not None:
+            require_positive("maximum_entry_deviation", self.maximum_entry_deviation)
         for name, longest in _DURATION_CEILINGS.items():
             duration = getattr(self, name)
             if not isinstance(duration, timedelta) or not timedelta(0) < duration <= longest:

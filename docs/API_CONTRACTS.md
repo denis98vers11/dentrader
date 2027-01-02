@@ -149,7 +149,7 @@ Any report based on this broker must name these limits:
 - Slippage and latency are fixed, whatever the order size, volatility or news. Their values are
   placeholders until they are checked against a broker.
 - Stop-loss and take-profit are judged only at ticks, so a move between two ticks is unseen.
-- The entry price can move away during the latency, so a loss at the stop can exceed the planned one.
+- An entry beyond its `worst_price` is cancelled, so signals in fast markets are traded less often.
 - Cancelling has no latency. There is no swap, margin call or currency conversion. Margin is checked
   when an order is submitted, not when it fills.
 - How much of an order fills per tick is a chosen model, not real market depth.

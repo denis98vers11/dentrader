@@ -18,13 +18,15 @@ _PRECISION = 100
 class PositionSize:
     """maximum_loss and margin are in the account currency, for the whole quantity.
 
-    maximum_loss includes the spread, the slippage allowance and commission. A price that jumps
-    past the stop, or moves away before the entry fills, can still cost more.
+    maximum_loss includes the spread, the slippage allowance, the entry deviation and commission.
+    A price that jumps past the stop can still cost more. So can one that moves away before the
+    entry fills, but only if there is no worst_price.
     """
 
     quantity: Decimal
     maximum_loss: Decimal
     margin: Decimal
+    worst_price: Decimal | None = None
 
 
 def size_position(
@@ -58,7 +60,8 @@ def size_position(
             return RiskReason.STOP_TOO_CLOSE
 
         # Part of a tick counts as a whole one, as the broker may move the stop to a valid price.
-        distance = room + quote.spread + limits.slippage_allowance
+        deviation = limits.maximum_entry_deviation or ZERO
+        distance = room + quote.spread + limits.slippage_allowance + deviation
         ticks = (distance / instrument.tick_size).to_integral_value(ROUND_CEILING)
         loss_per_lot = ticks * instrument.tick_value + limits.commission_per_lot
 
@@ -70,8 +73,18 @@ def size_position(
             return RiskReason.BELOW_MINIMUM_LOT
 
         # A buy may fill higher than the current price, which needs more margin.
-        worst_entry = entry + limits.slippage_allowance
+        worst_entry = entry + limits.slippage_allowance + deviation
         margin = worst_entry * quantity * instrument.contract_size * margin_rate
         if margin > account.margin_available:
             return RiskReason.INSUFFICIENT_MARGIN
-        return PositionSize(quantity=quantity, maximum_loss=quantity * loss_per_lot, margin=margin)
+        worst_price = None
+        if limits.maximum_entry_deviation is not None:
+            worst_price = entry + deviation if side is Side.BUY else entry - deviation
+            if worst_price <= ZERO:
+                return RiskReason.INSTRUMENT_UNAVAILABLE
+        return PositionSize(
+            quantity=quantity,
+            maximum_loss=quantity * loss_per_lot,
+            margin=margin,
+            worst_price=worst_price,
+        )

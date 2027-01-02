@@ -99,6 +99,7 @@ class TimeframeIndicators:
         return TimeframeFeatures(
             timeframe=self._timeframe,
             candle_close_time=candle.close_time,
+            close=close,
             body_ratio=body,
             upper_wick_ratio=upper_wick,
             lower_wick_ratio=lower_wick,

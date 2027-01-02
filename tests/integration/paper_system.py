@@ -41,7 +41,7 @@ class MemoryStore:
 
 def new_manager(store: RiskStateStore) -> RiskManager:
     engine = RiskEngine(
-        limits=make.risk_limits(),
+        limits=make.risk_limits(maximum_entry_deviation=D("0.30")),
         instrument=make.instrument(),
         margin_rate=D("0.05"),
         maximum_spread=make.quality_limits().maximum_spread,
@@ -208,6 +208,7 @@ def request_for(decision: RiskDecision, take_profit: D | None = None) -> OrderRe
         stop_loss=decision.stop_loss,
         take_profit=take_profit,
         risk_decision=decision,
+        worst_price=decision.worst_price,
     )
 
 

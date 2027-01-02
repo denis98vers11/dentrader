@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     min_stop_distance: Decimal
     max_position_lots: Decimal
     slippage_allowance: Decimal
+    max_entry_deviation: Decimal
     commission_per_lot: Decimal
     decision_validity_seconds: int
     entry_cutoff_minutes: int
@@ -97,6 +98,8 @@ class Settings(BaseSettings):
                 "SLIPPAGE_ALLOWANCE must cover PAPER_MARKET_SLIPPAGE at entry and the larger "
                 "PAPER_ slippage at exit"
             )
+        if self.paper_market_slippage > self.max_entry_deviation:
+            raise ValueError("MAX_ENTRY_DEVIATION must cover PAPER_MARKET_SLIPPAGE")
 
     @property
     def risk_limits(self) -> RiskLimits:
@@ -110,6 +113,7 @@ class Settings(BaseSettings):
             maximum_lots=self.max_position_lots,
             slippage_allowance=self.slippage_allowance,
             commission_per_lot=self.commission_per_lot,
+            maximum_entry_deviation=self.max_entry_deviation,
             decision_validity=timedelta(seconds=self.decision_validity_seconds),
             entry_cutoff=timedelta(minutes=self.entry_cutoff_minutes),
         )

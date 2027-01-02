@@ -106,6 +106,7 @@ class RiskEngine:
             maximum_loss=ZERO if size is None else size.maximum_loss,
             stop_loss=signal.stop_loss,
             expires_at=None if size is None else now + self.limits.decision_validity,
+            worst_price=None if size is None else size.worst_price,
         )
 
     def assess_exit(

@@ -7,7 +7,7 @@ import pytest
 
 from core.domain.enums import FeedStatus, Timeframe
 from core.domain.errors import DomainValidationError
-from core.domain.features import TimeframeFeatures
+from core.domain.features import MarketSnapshot, TimeframeFeatures
 from tests import factories as make
 
 WARM: dict[str, float] = {
@@ -40,7 +40,7 @@ def test_every_indicator_is_empty_until_warm() -> None:
 
 def test_examples_cover_every_field() -> None:
     names = {field.name for field in dataclasses.fields(TimeframeFeatures)}
-    assert names == {*WARM, *RATIOS, "timeframe", "candle_close_time"}
+    assert names == {*WARM, *RATIOS, "timeframe", "candle_close_time", "close"}
 
 
 @pytest.mark.parametrize("name", [*WARM, *RATIOS])
@@ -114,3 +114,28 @@ def test_start_of_session_has_no_vwap_or_candles() -> None:
 def test_invalid_market_features_are_rejected(bad: dict[str, Any]) -> None:
     with pytest.raises(DomainValidationError):
         make.market_features(**bad)
+
+
+def test_close_must_be_a_positive_price() -> None:
+    with pytest.raises(DomainValidationError, match="close"):
+        make.timeframe_features(close=0.0)
+
+
+def test_previous_features_must_precede_the_current_ones() -> None:
+    same = make.timeframe_features()
+    with pytest.raises(DomainValidationError, match="previous"):
+        make.market_features(previous_timeframes=(same,))
+    with pytest.raises(DomainValidationError, match="previous"):
+        make.market_features(timeframes=(), previous_timeframes=(same,))
+
+
+def test_snapshot_needs_a_quote_from_the_same_tick() -> None:
+    features = make.market_features()
+    assert MarketSnapshot(quote=make.tick(), features=features).quote == make.tick()
+    for wrong in (
+        {"tick_id": "other"},
+        {"symbol": "EURUSD"},
+        {"timestamp": make.NOW + timedelta(seconds=1)},
+    ):
+        with pytest.raises(DomainValidationError):
+            MarketSnapshot(quote=make.tick(**wrong), features=features)

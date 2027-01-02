@@ -117,9 +117,7 @@ class PaperBroker:
             return order
         if order.is_terminal:
             raise OrderNotCancellableError(order)
-        cancelled = order.transition_to(OrderStatus.CANCELLED, at=max(self._now, order.updated_at))
-        self._orders[order_id] = cancelled
-        return cancelled
+        return self._cancel(order)
 
     async def get_order(self, order_id: str) -> Order:
         self._require_connection()
@@ -137,7 +135,8 @@ class PaperBroker:
 
         An order fills only on a tick later than itself, so it can never trade on the quote
         that triggered it, and not before the latency has passed. Stop-loss and take-profit come
-        before orders and have no latency, as the broker holds them. The market keeps moving while
+        before orders and have no latency, as the broker holds them. An order whose price would be
+        worse than its worst_price is cancelled instead. The market keeps moving while
         the client is disconnected. An immediately repeated tick is ignored; a wrong symbol or
         earlier time is an error.
         """
@@ -151,9 +150,11 @@ class PaperBroker:
         self._now = tick.timestamp
         fills = self._fill_attached_exit(tick)
         for order in self._open_orders():
-            if self._has_arrived(order) and (
-                quantity := self._fillable(order.remaining_quantity, tick)
-            ):
+            if not self._has_arrived(order):
+                continue
+            if self._is_price_too_bad(order.request, tick):
+                self._cancel(order)
+            elif quantity := self._fillable(order.remaining_quantity, tick):
                 fills.append(self._fill_order(order, quantity, tick))
         # A position opened by this very tick can already be beyond its stop.
         self._trigger_stop(tick)
@@ -176,6 +177,14 @@ class PaperBroker:
 
     def _has_arrived(self, order: Order) -> bool:
         return self._now > order.created_at and self._now >= order.created_at + self._costs.latency
+
+    def _is_price_too_bad(self, request: OrderRequest, tick: MarketTick) -> bool:
+        if request.worst_price is None:
+            return False
+        price = self._order_price(request.side, tick)
+        if request.side is Side.BUY:
+            return price > request.worst_price
+        return price < request.worst_price
 
     def _order_price(self, side: Side, tick: MarketTick) -> Decimal:
         return _slipped(side, tick, self._costs.market_slippage)
@@ -288,9 +297,12 @@ class PaperBroker:
 
     def _cancel_open_orders(self) -> None:
         for order in self._open_orders():
-            self._orders[order.order_id] = order.transition_to(
-                OrderStatus.CANCELLED, at=max(self._now, order.updated_at)
-            )
+            self._cancel(order)
+
+    def _cancel(self, order: Order) -> Order:
+        cancelled = order.transition_to(OrderStatus.CANCELLED, at=max(self._now, order.updated_at))
+        self._orders[order.order_id] = cancelled
+        return cancelled
 
     def _fillable(self, remaining: Decimal, tick: MarketTick) -> Decimal:
         quantity = self._fill_model.quantity(remaining, tick)

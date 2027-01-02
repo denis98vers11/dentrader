@@ -52,6 +52,17 @@ def test_example_from_the_plan() -> None:
     assert sized() == PositionSize(quantity=D("0.10"), maximum_loss=D("24.70"), margin=D("1000.35"))
 
 
+@pytest.mark.parametrize(
+    ("side", "stop", "worst"), [(Side.BUY, "1998.30", "2000.60"), (Side.SELL, "2002.00", "1999.70")]
+)
+def test_entry_deviation_is_part_of_the_loss(side: Side, stop: str, worst: str) -> None:
+    limits = make.risk_limits(maximum_entry_deviation=D("0.30"))
+    result = sized(side=side, stop_loss=D(stop), limits=limits)
+    # 2.00 + 0.40 + 0.30 is 2.70, so 277 USD per lot with commission.
+    assert (result.quantity, result.maximum_loss) == (D("0.09"), D("24.93"))
+    assert result.worst_price == D(worst)
+
+
 def test_sell_is_the_mirror_image() -> None:
     # Entry 2000.00 to stop 2002.00 is also 2.00.
     result = sized(side=Side.SELL, stop_loss=D("2002.00"))

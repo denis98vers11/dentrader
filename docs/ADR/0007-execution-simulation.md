@@ -27,7 +27,8 @@
 ## Consequences
 
 - Because of latency, an entry can fill at a worse price than the Risk Engine planned with. The loss at
-  the stop is then larger than planned, as it would be in reality.
+  the stop would then be larger than planned. Since GOLD-020, an entry beyond `MAX_ENTRY_DEVIATION` is
+  cancelled, and the deviation is part of the planned loss.
 - An existing `.env` must be extended with the three `PAPER_` settings in `.env.example`.
 - The default values are placeholders until they are checked against a broker.
 - Positions held over 17:00 New York look slightly better or worse than in reality, as swap is missing.

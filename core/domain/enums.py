@@ -91,6 +91,18 @@ class RiskReason(str, Enum):
     NO_POSITION_TO_REDUCE = "NO_POSITION_TO_REDUCE"
 
 
+class MarketRegime(str, Enum):
+    """The state of the market. UNKNOWN never permits a new trade."""
+
+    TRENDING_UP = "TRENDING_UP"
+    TRENDING_DOWN = "TRENDING_DOWN"
+    RANGING = "RANGING"
+    HIGH_VOLATILITY = "HIGH_VOLATILITY"
+    LOW_VOLATILITY = "LOW_VOLATILITY"
+    BREAKOUT = "BREAKOUT"
+    UNKNOWN = "UNKNOWN"
+
+
 class Timeframe(str, Enum):
     M1 = "M1"
     M5 = "M5"

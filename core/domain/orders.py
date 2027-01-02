@@ -42,6 +42,7 @@ _TRANSITIONS: dict[OrderStatus, frozenset[OrderStatus]] = {
 class OrderRequest:
     """A request to trade. It cannot exist without a matching risk approval.
 
+    worst_price is the worst price at which the order may fill; the rest is then cancelled.
     Retries must reuse the idempotency_key so that one intent never becomes two orders.
     """
 
@@ -54,6 +55,7 @@ class OrderRequest:
     stop_loss: Decimal | None
     take_profit: Decimal | None
     risk_decision: RiskDecision
+    worst_price: Decimal | None = None
 
     def __post_init__(self) -> None:
         require_text("idempotency_key", self.idempotency_key)
@@ -79,6 +81,8 @@ class OrderRequest:
             )
         if self.stop_loss != decision.stop_loss:
             raise DomainValidationError("stop_loss must match the risk decision")
+        if self.worst_price != decision.worst_price:
+            raise DomainValidationError("worst_price must match the risk decision")
         if self.timestamp < decision.timestamp:
             raise DomainValidationError("order must not predate its risk decision")
         if decision.expires_at is None or self.timestamp > decision.expires_at:

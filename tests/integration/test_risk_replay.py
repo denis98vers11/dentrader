@@ -137,6 +137,35 @@ def check_every_fill(ticks: list[MarketTick], fills: list[Fill], orders: dict[st
     assert {fill.reason for fill in fills} == set(FillReason)
 
 
+def check_planned_loss(ticks: list[MarketTick], fills: list[Fill], system: PaperSystem) -> None:
+    """A trade may lose more than planned only by what the price jumped past its stop."""
+    quotes = {tick.timestamp: tick for tick in ticks}
+    plans = {item.decision.signal_id: item.decision for item in system.entries}
+    cash = lots = jump = D(0)
+    stops = 0
+    for fill in fills:
+        sign = 1 if fill.side is Side.SELL else -1
+        cash += sign * fill.price * fill.quantity * 100 - fill.commission
+        if lots == 0:
+            # Entries were ordered 30 seconds or less before, by the latest approval.
+            plan = max(
+                (p for p in plans.values() if p.approved and p.timestamp < fill.timestamp),
+                key=lambda p: p.timestamp,
+            )
+            assert plan.worst_price is not None
+            assert (fill.price - plan.worst_price) * sign >= 0
+        lots += sign * fill.quantity
+        if fill.reason is FillReason.STOP_LOSS:
+            assert plan.stop_loss is not None
+            tick, stops = quotes[fill.timestamp], stops + 1
+            market = tick.bid if fill.side is Side.SELL else tick.ask
+            jump += max((plan.stop_loss - market) * sign, D(0)) * fill.quantity * 100
+        if lots == 0:
+            assert -cash <= plan.maximum_loss + jump
+            cash = jump = D(0)
+    assert stops > 5
+
+
 def trading_day(moment: datetime) -> object:
     """Days change at 17:00 New York time. The weekend belongs to Monday."""
     day = (moment.astimezone(NEW_YORK) + timedelta(hours=7)).date()
@@ -152,6 +181,9 @@ async def test_no_approval_ever_breaks_a_rule(seed: int, fill_model: FillModel) 
     assert system.risk.state.kill_switch is None
     orders = {item: await system.broker.get_order(item) for item in system.order_ids}
     check_every_fill(ticks, system.fills, orders)
+    check_planned_loss(ticks, system.fills, system)
+    worst = [item for item in orders.values() if item.status is OrderStatus.CANCELLED]
+    assert worst, "no entry was cancelled, so the entry deviation was not tested"
     cash = sum(
         (
             (fill.price if fill.side is Side.SELL else -fill.price) * fill.quantity * 100
