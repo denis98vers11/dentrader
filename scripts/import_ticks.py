@@ -1,6 +1,6 @@
-"""Import a historical tick file and rebuild the candles.
+"""Import historical tick files and rebuild the candles once at the end.
 
-uv run python -m scripts.import_ticks FILE --source NAME
+uv run python -m scripts.import_ticks FILES --source NAME
 """
 
 import argparse
@@ -20,33 +20,38 @@ _SHOWN_EXAMPLES = 10
 
 def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Import a historical tick file.")
-    parser.add_argument("file", type=Path, help="a .csv or .csv.gz tick file")
+    parser.add_argument("files", type=Path, nargs="+", help=".csv or .csv.gz tick files")
     parser.add_argument("--source", required=True, help="name of the data provider")
     parser.add_argument("--data", type=Path, default=Path("research/datasets"))
     options = parser.parse_args(arguments)
     try:
         settings = load_settings()
-        file = CsvTickFile(
-            options.file,
-            symbol=settings.symbol,
-            source=options.source,
-            limits=settings.data_quality_limits,
-        )
+        files = [
+            CsvTickFile(
+                path,
+                symbol=settings.symbol,
+                source=options.source,
+                limits=settings.data_quality_limits,
+            )
+            for path in options.files
+        ]
         ticks, bars = ParquetTickStore(options.data), ParquetBarStore(options.data)
         # Before the ticks, so that candles are never silently older than the stored ticks.
         was_unfinished = bars.begin_rebuild(settings.symbol)
-        try:
-            is_new = ticks.add(file)
-        except Exception:
-            if not was_unfinished:  # No ticks were added, so the candles are still right.
-                bars.finish_rebuild(settings.symbol)
-            raise
-        finally:
-            _print_report(file.report)
+        for file in files:
+            try:
+                is_new = ticks.add(file)
+            except Exception:
+                if not was_unfinished:  # No ticks were added, so the candles are still right.
+                    bars.finish_rebuild(settings.symbol)
+                raise
+            finally:
+                _print_report(file.report)
+            was_unfinished = was_unfinished or is_new
+            print(f"Dataset {file.dataset_id[:12]}: {'stored' if is_new else 'already stored'}")
     except (ConfigurationError, TickFileError, StorageError, OSError, ValueError) as error:
         print(f"Import failed: {error}", file=sys.stderr)
         return 1
-    print(f"Dataset {file.dataset_id[:12]}: {'stored' if is_new else 'already stored'}")
     try:
         _rebuild_bars(settings.symbol, ticks, bars)
         bars.finish_rebuild(settings.symbol)

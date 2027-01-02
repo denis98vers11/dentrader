@@ -1,7 +1,7 @@
-"""Runs one proposer over recorded ticks, with the same cycle and broker as paper trading."""
+"""Runs proposers over recorded ticks, with the same cycle and broker as paper trading."""
 
 from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -9,8 +9,10 @@ from typing import Self
 
 from adapters.brokers.paper import FillModel, FullFill, PaperBroker
 from core.config.settings import Settings
+from core.domain.bars import Bar
 from core.domain.costs import ExecutionCosts
 from core.domain.enums import FillReason, MarketRegime, OrderStatus, Side
+from core.domain.features import MarketFeatures
 from core.domain.instrument import InstrumentSpec
 from core.domain.market import MarketTick
 from core.domain.orders import Fill, Order
@@ -108,56 +110,154 @@ async def run_backtest(
     Ticks before warm_up_until only build the indicators. They are not part of the result.
     updates_when_idle only makes it slower; tests use it to prove that it changes nothing.
     """
-    source = iter(ticks)
-    features = FeatureEngine(setup.instrument.symbol, setup.quality)
-    first = next(source, None)
-    while first is not None and warm_up_until is not None and first.tick.timestamp < warm_up_until:
-        features.add(first)
-        first = next(source, None)
-    if first is None:
-        raise ValueError("a backtest needs at least one tick")
-    broker = PaperBroker(
-        instrument=setup.instrument,
-        account_id="backtest",
-        currency=setup.instrument.quote_currency,
-        starting_balance=setup.starting_balance,
-        margin_rate=setup.margin_rate,
-        costs=setup.costs,
-        started_at=first.tick.timestamp,
-        fill_model=fill_model or FullFill(),
-    )
-    await broker.connect()
-    engine = RiskEngine(
-        limits=setup.limits,
-        instrument=setup.instrument,
-        margin_rate=setup.margin_rate,
-        maximum_spread=setup.quality.maximum_spread,
-    )
-    risk = RiskManager(engine, _MemoryStore())
-    risk.start(await broker.get_account(), (), ())
-    recorder = _Recorder(setup)
-    cycle = TradingCycle(
-        broker=broker,
-        risk=risk,
-        features=features,
-        proposer=proposer,
-        limits=setup.limits,
-        journal=recorder,
+    results = await run_backtests(
+        ticks,
+        {"": proposer},
+        setup,
+        fill_model=fill_model,
         updates_when_idle=updates_when_idle,
+        warm_up_until=warm_up_until,
     )
-    item: ValidatedTick | None = first
-    while item is not None:
-        was_idle = cycle.is_idle
-        fills = broker.process_tick(item.tick)
-        recorder.include(item.tick, fills)
-        await cycle.process(item, fills)
+    return results[""]
+
+
+async def run_backtests(
+    ticks: Iterable[ValidatedTick],
+    proposers: Mapping[str, Proposer],
+    setup: BacktestSetup,
+    *,
+    fill_model: FillModel | None = None,
+    updates_when_idle: bool = False,
+    warm_up_until: datetime | None = None,
+) -> dict[str, BacktestResult]:
+    """Test several proposers in one pass, each with its own account and risk state.
+
+    The results are the same as from separate runs, but the ticks are read and the indicators
+    calculated only once. An account that has nothing open is skipped while no signal is possible.
+    """
+    features = _SharedFeatures(FeatureEngine(setup.instrument.symbol, setup.quality))
+    window = max(proposer.signal_window for proposer in proposers.values())
+    runs: dict[str, _Run] = {}
+    last_bar: datetime | None = None
+    day_end: datetime | None = None
+    count = 0
+    last: ValidatedTick | None = None
+    for item in ticks:
+        now = item.tick.timestamp
+        if bars := features.add(item):
+            last_bar = max(bar.candle.close_time for bar in bars)
+        if warm_up_until is not None and now < warm_up_until:
+            continue
+        if not runs:
+            for name, proposer in proposers.items():
+                runs[name] = await _Run.start(
+                    setup, proposer, features, item, fill_model, updates_when_idle
+                )
+        needs_all = updates_when_idle or day_end is None or now >= day_end
+        needs_all = needs_all or (last_bar is not None and now - last_bar <= window)
+        if day_end is None or now >= day_end:
+            day_end = session_at(now).end
+        for run in runs.values():
+            if needs_all or not run.is_idle:
+                await run.step(item)
+        count += 1
+        last = item
+    if last is None:
+        raise ValueError("a backtest needs at least one tick")
+    return {name: await run.finish(last.tick, count) for name, run in runs.items()}
+
+
+class _SharedFeatures(FeatureEngine):
+    """Lets several cycles use one engine: a tick counts once, however many of them add it."""
+
+    def __init__(self, engine: FeatureEngine) -> None:
+        self._engine = engine
+        self._item: ValidatedTick | None = None
+        self._bars: tuple[Bar, ...] = ()
+        self._snapshot: MarketFeatures | None = None
+
+    def add(self, item: ValidatedTick) -> tuple[Bar, ...]:
+        if item is not self._item:
+            self._item = item
+            self._bars = tuple(self._engine.add(item))
+            self._snapshot = None
+        return self._bars
+
+    def snapshot(self) -> MarketFeatures | None:
+        if self._snapshot is None:
+            self._snapshot = self._engine.snapshot()
+        return self._snapshot
+
+
+class _Run:
+    """One account during a backtest."""
+
+    def __init__(
+        self, broker: PaperBroker, risk: RiskManager, cycle: TradingCycle, recorder: "_Recorder"
+    ) -> None:
+        self._broker = broker
+        self._risk = risk
+        self._cycle = cycle
+        self._recorder = recorder
+
+    @classmethod
+    async def start(
+        cls,
+        setup: BacktestSetup,
+        proposer: Proposer,
+        features: FeatureEngine,
+        first: ValidatedTick,
+        fill_model: FillModel | None,
+        updates_when_idle: bool,
+    ) -> "_Run":
+        broker = PaperBroker(
+            instrument=setup.instrument,
+            account_id="backtest",
+            currency=setup.instrument.quote_currency,
+            starting_balance=setup.starting_balance,
+            margin_rate=setup.margin_rate,
+            costs=setup.costs,
+            started_at=first.tick.timestamp,
+            fill_model=fill_model or FullFill(),
+        )
+        await broker.connect()
+        engine = RiskEngine(
+            limits=setup.limits,
+            instrument=setup.instrument,
+            margin_rate=setup.margin_rate,
+            maximum_spread=setup.quality.maximum_spread,
+        )
+        risk = RiskManager(engine, _MemoryStore())
+        risk.start(await broker.get_account(), (), ())
+        recorder = _Recorder(setup)
+        cycle = TradingCycle(
+            broker=broker,
+            risk=risk,
+            features=features,
+            proposer=proposer,
+            limits=setup.limits,
+            journal=recorder,
+            updates_when_idle=updates_when_idle,
+        )
+        return cls(broker, risk, cycle, recorder)
+
+    @property
+    def is_idle(self) -> bool:
+        return self._cycle.is_idle
+
+    async def step(self, item: ValidatedTick) -> None:
+        was_idle = self._cycle.is_idle
+        fills = self._broker.process_tick(item.tick)
+        self._recorder.include(item.tick, fills)
+        await self._cycle.process(item, fills)
         # Without a position the equity cannot change.
-        if not was_idle and cycle.account is not None:
-            recorder.observe_equity(cycle.account.equity)
-        last, item = item, next(source, None)
-    state = risk.state
-    killed = None if state is None or state.kill_switch is None else state.kill_switch.reason
-    return await recorder.finish(broker, last.tick, killed)
+        if not was_idle and self._cycle.account is not None:
+            self._recorder.observe_equity(self._cycle.account.equity)
+
+    async def finish(self, last: MarketTick, ticks: int) -> BacktestResult:
+        state = self._risk.state
+        killed = None if state is None or state.kill_switch is None else state.kill_switch.reason
+        return await self._recorder.finish(self._broker, last, ticks, killed)
 
 
 class _MemoryStore:
@@ -178,7 +278,7 @@ class _Recorder:
         self._starting_balance = setup.starting_balance
         self._peak = self._equity = setup.starting_balance
         self._drawdown = self._drawdown_rate = ZERO
-        self._ticks = self._proposals = self._approvals = 0
+        self._proposals = self._approvals = 0
         self._refusals: Counter[str] = Counter()
         self._started_at: datetime | None = None
         self._day_end: datetime | None = None
@@ -221,7 +321,6 @@ class _Recorder:
     # Market
 
     def include(self, tick: MarketTick, fills: Sequence[Fill]) -> None:
-        self._ticks += 1
         if self._started_at is None:
             self._started_at = tick.timestamp
         self._close_days(tick.timestamp)
@@ -236,7 +335,7 @@ class _Recorder:
         self._drawdown_rate = max(self._drawdown_rate, fall / self._peak)
 
     async def finish(
-        self, broker: PaperBroker, tick: MarketTick, kill_switch: str | None
+        self, broker: PaperBroker, tick: MarketTick, ticks: int, kill_switch: str | None
     ) -> BacktestResult:
         account = await broker.get_account()
         self.observe_equity(account.equity)
@@ -248,7 +347,7 @@ class _Recorder:
             final_equity=account.equity,
             started_at=self._started_at,
             ended_at=tick.timestamp,
-            ticks=self._ticks,
+            ticks=ticks,
             trades=tuple(self._trades),
             daily_equity=tuple(self._daily.items()),
             maximum_drawdown=self._drawdown,

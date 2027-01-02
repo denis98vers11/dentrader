@@ -1,15 +1,15 @@
 # GOLD SCALPER – projektállapot és következő lépések
 
-**Frissítve:** 2027-01-02, a Dashboard első változata (GOLD-034) után.
+**Frissítve:** 2027-01-02, a stratégiák valódi árakon végzett vizsgálata után.
 **Alapja:** a teljes repository, a [specifikáció](GOLD_SCALPER_MASTER_SPEC.md), a Git-történet, a Pull Requestek és a CI-eredmények.
 
 ## Rövid összefoglaló
 
 - **Kész:** adatbeolvasás, indikátorok, nyolc stratégia, rezsimfelismerés, szabályalapú döntési motor, kockázatkezelés, szimulált bróker, backtest, validáció, futtatható program és egyszerű Dashboard.
 - **Még nincs:** betanított AI-modell és élő adatkapcsolat. A futtatható program ezért **kitalált (szimulált) árakkal** működik.
-- **Nyereségességről semmit sem tudunk.** Valódi XAU/USD adattal a rendszer még nem futott, a stratégiák paraméterei ellenőrizetlen kiindulóértékek.
+- **Egyik stratégia sem nyereséges.** Valódi XAU/USD árakon (2026. január–szeptember) mind a 97 vizsgált változat veszített. Költségek nélkül is csak a véletlennek megfelelő eredményt adtak. Részletek: [docs/TRADING_SPEC.md](docs/TRADING_SPEC.md#result-on-real-prices).
 - **Éles kereskedés nem lehetséges:** nincs hozzá bróker-adapter, a beállítás pedig csak a `paper` módot fogadja el.
-- **A legfontosabb hiány a valódi múltbeli tickadat.** Nélküle sem a stratégiák, sem az AI-modell nem értékelhető.
+- **A legfontosabb hiány egy olyan jelzés, amely valóban előre jelzi az árat.** Enélkül az élő adat és a próbaidőszak nem ad értelmes eredményt.
 
 *Fogalmak: a **commit** egy mentési pont. A **branch** egy külön munkaág. A **Pull Request (PR)** javaslat egy branch beolvasztására, a **merge** maga a beolvasztás. A **CI** a GitHubon automatikusan lefutó ellenőrzés.*
 
@@ -51,10 +51,10 @@ A specifikáció csak a GOLD-001–007 feladatot számozza. A későbbi számoka
 | GOLD-018 | Risk Engine, öt részben | [10](https://github.com/denis98vers11/dentrader/pull/10)–[14](https://github.com/denis98vers11/dentrader/pull/14) | Kész, emberi átnézés nélkül |
 | GOLD-019 | Valósághűbb Paper Broker, négy részben | [15](https://github.com/denis98vers11/dentrader/pull/15)–[18](https://github.com/denis98vers11/dentrader/pull/18) | Kész, emberi átnézés nélkül |
 | GOLD-020 | Stratégiák közös alapja, belépési korlát | [20](https://github.com/denis98vers11/dentrader/pull/20) | Kész |
-| GOLD-021–023 | Nyolc stratégia | [21](https://github.com/denis98vers11/dentrader/pull/21) | Kész, valódi adaton nem próbált |
+| GOLD-021–023 | Nyolc stratégia | [21](https://github.com/denis98vers11/dentrader/pull/21) | A kód kész; valódi adaton mind veszteséges |
 | GOLD-024 | Kereskedési ciklus és backtest motor | [22](https://github.com/denis98vers11/dentrader/pull/22) | Kész |
 | GOLD-025 | Mutatók és riport | [23](https://github.com/denis98vers11/dentrader/pull/23) | Kész |
-| GOLD-026 | Validációs eszközök | [25](https://github.com/denis98vers11/dentrader/pull/25) | Az eszközök készek, valódi adaton nem futottak |
+| GOLD-026 | Validációs eszközök | [25](https://github.com/denis98vers11/dentrader/pull/25) | Kész, valódi adaton lefutott: egyik stratégia sem felelt meg |
 | GOLD-027–028 | Rezsimfelismerés és döntési motor | [24](https://github.com/denis98vers11/dentrader/pull/24) | Kész, feltételezett előnnyel |
 | GOLD-030 | Újraindítás és válasz nélküli orderek kezelése | [28](https://github.com/denis98vers11/dentrader/pull/28) | Kész a szimulált brókerhez |
 | GOLD-032 | Worker, napló, kill switch parancs, API | [27](https://github.com/denis98vers11/dentrader/pull/27) | Kész szimulált árakkal, Docker nélkül |
@@ -64,8 +64,8 @@ A specifikáció csak a GOLD-001–007 feladatot számozza. A későbbi számoka
 |---|---|
 | 1. Projektalap | Kód kész; az architektúra-átnézés (GOLD-007) lezárása nincs dokumentálva |
 | 2. Piaci adatok és Feature Engine | Kész múltbeli fájlokhoz. Nincs élő adat és 1 órás gyertya |
-| 3. Stratégiák | Kód kész, valódi adaton nem próbált |
-| 4. Backtesting és költségmodell | Kód kész, valódi adatra vár |
+| 3. Stratégiák | Kód kész, valódi adaton mind veszteséges |
+| 4. Backtesting és költségmodell | Kész, valódi adaton lefutott |
 | 5. Rezsim és AI döntési motor | Szabályalapú változat kész, betanított modell nincs |
 | 6. Risk és execution megerősítése | Kész a szimulált brókerhez; valódi brókerrel való egyeztetés nincs |
 | 7. Paper trading és monitoring | A program és a Dashboard fut szimulált árakkal; élő adat, riasztás és próbaidőszak hiányzik |
@@ -90,7 +90,7 @@ A frissítéskor lefuttatva, Windowson:
 
 | Ellenőrzés | Eredmény |
 |---|---|
-| Összes teszt | ✅ 1766 sikeres, 0 hibás |
+| Összes teszt | ✅ 1789 sikeres, 0 hibás |
 | Függőségek, lint, formázás, típusok, modulhatárok | ✅ Mind sikeres |
 | CI Linuxon és Windowson | Minden PR-nél kötelező az egyesítés előtt |
 
@@ -118,7 +118,7 @@ A frissítéskor lefuttatva, Windowson:
 
 **Amit a tesztek nem bizonyítanak:**
 
-- Minden tesztadat mesterséges. Valódi szolgáltatói fájl még nem volt.
+- Az automatikus tesztek adatai mesterségesek. A valódi árakat külön vizsgálat használja.
 - Nem mutatják meg, hogy egy stratégia nyereséges-e.
 - Az adatfeldolgozás utoljára mért sebessége kb. 44 000 tick/másodperc volt, a kitűzött 50 000 alatt.
 
@@ -126,7 +126,7 @@ A frissítéskor lefuttatva, Windowson:
 
 **A valódi árakkal végzett paper tradinghez szükséges:**
 
-1. Valódi múltbeli tickadat, majd a stratégiák validálása ezen.
+1. Olyan jelzés vagy stratégia, amely valódi múltbeli adaton, költségekkel együtt is megfelel.
 2. ML-modell, amely a jelzések minőségét becsüli, modellnyilvántartással.
 3. Élő XAU/USD adatfolyam.
 4. Riasztás, ha a program leáll vagy az adat elakad.
@@ -153,12 +153,12 @@ A frissítéskor lefuttatva, Windowson:
 
 | Sorrend | Feladat | Tartalom | Akkor kész, ha |
 |---:|---|---|---|
-| 1 | **GOLD-029** – ML-modell | Jelzések minőségének becslése LightGBM-mel vagy XGBoosttal | Jobb a szabályalapú változatnál nem látott adaton; különben nem kapcsoljuk be |
+| 1 | **GOLD-029** – Kutatás és ML-modell | Először: van-e az indikátorokban a költségeknél nagyobb, előre jelezhető ármozgás, 5 perctől néhány óráig? Modell csak akkor készül, ha igen | Az eredmény nem látott adaton is megmarad; különben nem kapcsoljuk be |
 | 2 | **GOLD-031** – Élő XAU/USD adat | Csak olvasó adatkapcsolat egy választott szolgáltatóhoz | Kapcsolatvesztés és újracsatlakozás tesztelve |
 | 3 | **GOLD-033** – Monitoring | Prometheus és Grafana, riasztások | A specifikáció 18. fejezetének értékei láthatók |
 | 4 | **GOLD-035** – Paper trading próbaidőszak | Folyamatos futás, napi összevetés a backtesttel | Előre rögzített elfogadási feltételek teljesülnek |
 
-**A GOLD-029-hez valódi múltbeli adat, a GOLD-031-hez adatszolgáltató kell. Ezek nélkül érdemi haladás már nem lehetséges:** a monitoringnak és a próbaidőszaknak is csak valódi árakkal van értelme.
+**A GOLD-029-hez minden adat megvan.** A 2–4. feladatnak csak akkor van értelme, ha az 1. talál használható jelzést. 2026. október és november a végső próbára van félretéve, a kutatásban nem használható.
 
 ## Hogyan értsd az időbecsléseket?
 
@@ -170,7 +170,7 @@ Viszonyítási alap a Git-történetből: a GOLD-001–019 mentései kb. 2 óra 
 
 | Rész | Állapot | Mikor? |
 |---|---|---|
-| Valódi **múltbeli** adat | Az import kész, valódi fájllal nincs kipróbálva | Amint van megfelelő fájl |
+| Valódi **múltbeli** adat | Kész: 15,8 millió ár beolvasva | Elkészült |
 | **Élő** adatfolyam | Nem kezdődött el, nincs kiválasztott szolgáltató | GOLD-031; becslés: kb. 0,5–1,5 óra aktív munka a szolgáltató kiválasztása után |
 
 **Ami tőled kell hozzá:** adatszolgáltató választása, szükség esetén előfizetés vagy demófiók. Az esetleges kulcsot a helyi `.env` fájlba írod, sosem a chatbe vagy a GitHubra. A kapcsolat csak árat olvas, ordert nem küld.
@@ -188,8 +188,7 @@ Ami a teljes változathoz hiányzik: kötések listája eredménnyel, korábbi n
 | Mérföldkő | Mi próbálható ki? |
 |---|---|
 | **Most** | A teljes program szimulált árakkal, Dashboarddal |
-| Most, amint van adat | Stratégiák múltbeli adaton, AI nélkül |
-| Most, amint van adat | Teljes döntési lánc múltbeli adaton, szabályalapon |
+| **Most** | Stratégiák és a teljes szabályalapú döntési lánc valódi múltbeli árakon |
 | GOLD-029 után | Ugyanez ML-modellel, ha az bizonyítottan jobb |
 | **GOLD-031 után** | **Teljes rendszer élő árakon, szimulált pénzzel, Dashboarddal** |
 
@@ -227,7 +226,7 @@ A tőkeáttételes kereskedésben a befektetett pénz elveszhet. Jó backtest va
 | Fejlesztési szabályok és döntések | `docs/ADR`, `docs/RISK_POLICY.md`, `docs/MARKET_DATA.md`, `docs/API_CONTRACTS.md` |
 | Nyelvi és PR-szabályok | Claude helyi memóriája **ezen a gépen**, ezért lent is szerepelnek |
 
-Félkész vagy csak helyben meglévő fejlesztés nincs. Az ellenőrzésekhez használt ideiglenes segédszkriptek nem részei a projektnek; elvesztésük nem okoz kárt, mert minden ellenőrzés a README parancsaival is futtatható.
+Félkész vagy csak helyben meglévő fejlesztés nincs. A letöltött árak csak ezen a gépen vannak, a `research/datasets` mappában; elvesztésük esetén újra letölthetők. Az ellenőrzésekhez használt ideiglenes segédszkriptek nem részei a projektnek; elvesztésük nem okoz kárt, mert minden ellenőrzés a README parancsaival is futtatható.
 
 ### Érvényes szabályok
 
@@ -253,14 +252,14 @@ Tartsd be a jelentés „Érvényes szabályok” részét.
 
 1. `git status` és `git pull --ff-only`: tiszta mappa, friss `main`.
 2. `gh auth status`: él-e még a GitHub-bejelentkezés.
-3. `uv sync --locked`, majd a README öt ellenőrzése. A frissítéskor 1766 teszt futott.
+3. `uv sync --locked`, majd a README öt ellenőrzése. A frissítéskor 1789 teszt futott.
 4. Nyitott PR-ek és a `main` utolsó CI-eredménye.
 
 ### Nyitott döntések
 
 | Döntés | Javaslatom | Mikor kell? |
 |---|---|---|
-| Múltbeli adat forrása | **HistData.com**, ingyenes; összehasonlítás: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md). Az átalakító kész, a letöltés még nem történt meg | Most ez a legsürgősebb |
+| Múltbeli adat forrása | **Eldőlt:** HistData.com, 2026. január–november letöltve és beolvasva. Részletek: [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) | Második forrás akkor kell, ha egy stratégia megfelel |
 | Élő adat szolgáltatója | Csak akkor választani, ha egy stratégia átment a validáción; a lehetőségek a [docs/DATA_SOURCES.md](docs/DATA_SOURCES.md) fájlban | GOLD-031 előtt |
 | Többnapos veszteségkorlát | Legyen | Paper trading előtt |
 | `main` ág védelme | Bekapcsolni, kötelező `CI passed` ellenőrzéssel | Bármikor |
